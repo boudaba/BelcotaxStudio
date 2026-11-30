@@ -205,6 +205,26 @@
                                     </DataGridTemplateColumn.CellTemplate>
                                 </DataGridTemplateColumn>
 
+                                <!-- Regex : rechercher / remplacer (toujours, ou seulement en mode anonymisé) -->
+                                <DataGridTemplateColumn Header="Regex (find ➜ replace)" Width="190" MinWidth="130">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <StackPanel IsEnabled="{Binding CanTransform}">
+                                                <TextBox Text="{Binding RegexFind, UpdateSourceTrigger=PropertyChanged, Delay=500}" Tag="find, e.g. \D or ^(Mr|Mrs) "
+                                                         FontFamily="{StaticResource MonoFont}" FontSize="12"
+                                                         ToolTip="Regular expression searched in the value (after the transformation, before the value map). Example: \D with an empty replacement keeps only the digits." />
+                                                <StackPanel Visibility="{Binding HasRegex, Converter={StaticResource BoolToVis}}" Margin="0,3,0,0">
+                                                    <TextBox Text="{Binding RegexReplace, UpdateSourceTrigger=PropertyChanged, Delay=500}" Tag="replace with (empty = remove)"
+                                                             FontFamily="{StaticResource MonoFont}" FontSize="12"
+                                                             ToolTip="Replacement text: $1, $2… insert the captured groups. Empty: what is found is removed." />
+                                                    <CheckBox Content="Only when anonymized" IsChecked="{Binding RegexOnlyWhenAnonymized}" FontSize="11.5" Margin="0,3,0,0"
+                                                              ToolTip="Applies this regex only when &quot;Anonymize personal data&quot; is checked: useful to hide a value that the automatic anonymization keeps." />
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+
                                 <!-- Aperçu -->
                                 <DataGridTemplateColumn Header="Preview" Width="*" MinWidth="140" IsReadOnly="True">
                                     <DataGridTemplateColumn.CellTemplate>
@@ -600,6 +620,15 @@
                                 <StackPanel VerticalAlignment="Center">
                                     <TextBlock Text="{Binding Verdict}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" />
                                     <TextBlock Text="{Binding Counts}" Style="{StaticResource Dim}" Margin="0,3,0,0" />
+                                    <!-- Anonymisation : aperçu et export avec des données fictives (tests, partage) -->
+                                    <WrapPanel Margin="0,8,0,0">
+                                        <CheckBox Content="🕶 Anonymize personal data" VerticalAlignment="Center" FontWeight="SemiBold"
+                                                  IsChecked="{Binding DataContext.Anonymize, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                  ToolTip="Persons and contacts get fictitious but valid data (names, national numbers, birth dates, street, e-mails, phones) in the mapping preview, this preview and the export. Amounts, postal codes, cities and organisations are kept. For tests or sharing only: never send an anonymized file to the SPF." />
+                                        <TextBlock Text="Anonymized — for tests or sharing only, do not send to the SPF" Foreground="{StaticResource WarningBrush}"
+                                                   VerticalAlignment="Center" Margin="12,0,0,0" FontSize="11.5"
+                                                   Visibility="{Binding DataContext.Anonymize, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />
+                                    </WrapPanel>
                                     <!-- Options d'export : découpage des gros envois -->
                                     <WrapPanel Margin="0,8,0,0">
                                         <CheckBox Content="Resources and fiches in separate files" VerticalAlignment="Center"

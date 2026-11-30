@@ -489,6 +489,52 @@ public sealed class FieldViewModel : ObservableObject
 
     public string OptionsPlaceholder => IsDate ? "auto (or dd/MM/yy…)" : Field.Choices.Count > 0 ? "e.g. Yes=1; No=0" : "e.g. FR=111; *=150";
 
+    // ---------- Regex : rechercher / remplacer ----------
+
+    /// <summary>Expression régulière cherchée dans la valeur source (après la transformation).</summary>
+    public string? RegexFind
+    {
+        get => Model.RegexFind;
+        set
+        {
+            var v = string.IsNullOrEmpty(value) ? null : value;
+            if (Model.RegexFind == v) return;
+            Model.RegexFind = v;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasRegex));
+            Changed();
+        }
+    }
+
+    /// <summary>Remplacement : $1, ${name}… ; vide = supprimer ce qui est trouvé.</summary>
+    public string? RegexReplace
+    {
+        get => Model.RegexReplace;
+        set
+        {
+            var v = string.IsNullOrEmpty(value) ? null : value;
+            if (Model.RegexReplace == v) return;
+            Model.RegexReplace = v;
+            OnPropertyChanged();
+            Changed();
+        }
+    }
+
+    /// <summary>La regex ne s'applique que lorsque « Anonymize » est coché.</summary>
+    public bool RegexOnlyWhenAnonymized
+    {
+        get => Model.RegexOnlyWhenAnonymized;
+        set
+        {
+            if (Model.RegexOnlyWhenAnonymized == value) return;
+            Model.RegexOnlyWhenAnonymized = value;
+            OnPropertyChanged();
+            Changed();
+        }
+    }
+
+    public bool HasRegex => !string.IsNullOrEmpty(Model.RegexFind);
+
     // ---------- Aperçu ----------
 
     public string Preview { get => _preview; private set => SetProperty(ref _preview, value); }
@@ -503,7 +549,7 @@ public sealed class FieldViewModel : ObservableObject
             HasPreviewError = SelectedResourceName is null;
             return;
         }
-        var (node, error) = gen.Evaluate(Model, Field, ctx);
+        var (node, error) = gen.Evaluate(Model, Field, ctx, _parent.Kind);
         if (error != null) { Preview = error; HasPreviewError = true; return; }
         HasPreviewError = false;
         Preview = node is null ? "(empty)" : node.ToJsonString(Generator.CompactJson);
@@ -549,6 +595,10 @@ public sealed class FieldViewModel : ObservableObject
         OnPropertyChanged(nameof(IsChoiceConstant));
         OnPropertyChanged(nameof(IsFreeText));
         OnPropertyChanged(nameof(CanTransform));
+        OnPropertyChanged(nameof(RegexFind));
+        OnPropertyChanged(nameof(RegexReplace));
+        OnPropertyChanged(nameof(RegexOnlyWhenAnonymized));
+        OnPropertyChanged(nameof(HasRegex));
         OnPropertyChanged(nameof(ValuePlaceholder));
         OnPropertyChanged(nameof(Value));
         OnPropertyChanged(nameof(ChoiceValue));
@@ -638,6 +688,9 @@ public sealed class MappingViewModel : ObservableObject
         OnPropertyChanged(nameof(SharedInfo));
         OnPropertyChanged(nameof(Display));
     }
+
+    /// <summary>Type de ligne produit (personne, contact…) : sert à l'anonymisation des aperçus.</summary>
+    public LineKind? Kind => _target?.Kind;
 
     public string KindLabel => _target?.Kind switch
     {
@@ -905,7 +958,7 @@ public sealed class MappingViewModel : ObservableObject
                 System.Text.Json.Nodes.JsonNode? node;
                 if (f.Mode == MappingMode.Resource)
                     node = f.ResourceId is Guid id ? (_main.ResourceKeyPreview(id, ctx) ?? $"<{f.SelectedResourceName}>") : null;
-                else node = gen.Evaluate(f.Model, f.Field, ctx).Node;
+                else node = gen.Evaluate(f.Model, f.Field, ctx, _target.Kind).Node;
                 if (node != null) SetPath(obj, f.Field.Path, node);
             }
             return obj.ToJsonString(Generator.PrettyJson);
@@ -2052,6 +2105,30 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
 
     // ---------- Options d'export ----------
 
+    // ---------- Anonymisation ----------
+
+    // Un seul anonymiseur pour toute la session : mêmes valeurs fictives dans l'aperçu du mapping, l'onglet Aperçu et l'export
+    private readonly Anonymizer _anonymizer = new();
+    private bool _anonymize;
+
+    /// <summary>
+    /// Remplace les données personnelles (personnes, contacts) par des valeurs fictives valides dans les aperçus et l'export.
+    /// Non retenu à la fermeture : chaque démarrage repart sur des données réelles.
+    /// </summary>
+    public bool Anonymize
+    {
+        get => _anonymize;
+        set
+        {
+            if (!SetProperty(ref _anonymize, value)) return;
+            _selectedResource?.RefreshPreview();
+            _selectedFiche?.RefreshPreview();
+            Status = value ? "Anonymization on: persons and contacts get fictitious data in the previews and the export."
+                           : "Anonymization off: real data.";
+            if (_tab == 3 && _format != null) _lastCommand = Guard(() => GenerateAsync());
+        }
+    }
+
     public bool ExportSeparateResources
     {
         get => _settings.ExportSeparateResources;
@@ -2089,7 +2166,7 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
     {
         if (_catalog is null) return null;
         var loaded = Sources.Where(s => s.Loaded != null).ToDictionary(s => s.Definition.Id, s => s.Loaded!);
-        return new Generator(_profile, _catalog, loaded) { IncomeYear = _format?.Year ?? _year };
+        return new Generator(_profile, _catalog, loaded) { IncomeYear = _format?.Year ?? _year, Anonymizer = _anonymize ? _anonymizer : null };
     }
 
     /// <summary>Clé qu'aurait la ressource pour la ligne d'aperçu (affichée dans le JSON de la fiche).</summary>
@@ -2102,7 +2179,7 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
         var ctx = rm.Scope == ResourceScope.Fixed
             ? new RowContext(Sources.FirstOrDefault(s => s.Definition.Id == rm.SourceId)?.Loaded, null, 1)
             : ficheCtx;
-        return gen.Evaluate(km, keyField, ctx).Node;
+        return gen.Evaluate(km, keyField, ctx, _catalog?.Find(rm.S)?.Kind).Node;
     }
 
     /// <summary>
@@ -2165,7 +2242,10 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
         if (result is null || _format is null) return;
         if (result.Lines.Count == 0) { Dialogs.Error("Nothing to export: " + result.Verdict); return; }
         if (result.HasStructuralErrors && !Dialogs.Confirm($"{result.Verdict}\n\nExport anyway? The SPF will probably reject the file.")) return;
-        var path = Dialogs.SaveFile("Export the Belcotax file", "JSON Lines (*.jsonl)|*.jsonl", $"belcotax-{_format.Title}-{DateTime.Now:yyyyMMdd-HHmm}.jsonl");
+        if (result.Anonymized && !Dialogs.Confirm("Anonymization is on: persons and contacts contain fictitious data.\n\n" +
+                                                  "This file is for tests or sharing only — do not send it to the SPF.\n\nExport the anonymized file?")) return;
+        var path = Dialogs.SaveFile("Export the Belcotax file", "JSON Lines (*.jsonl)|*.jsonl",
+                                    $"belcotax-{_format.Title}-{DateTime.Now:yyyyMMdd-HHmm}{(result.Anonymized ? "-anonymized" : "")}.jsonl");
         if (path is null) return;
         try
         {

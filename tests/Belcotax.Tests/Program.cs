@@ -122,6 +122,82 @@ vm.ConfirmClose();
 var vm2 = new MainViewModel(dlg);
 vm2.Start();
 Check(vm2.SelectedFormat?.Title == "281.10" && vm2.GenerateAsync().Result!.ToJsonl() == jsonl10, "redémarrage : dernier format rouvert, même JSON Lines");
+Console.WriteLine("\n== Regex dans les zones ==");
+{
+    var pz = vm.Resources.First(r => r.Kind == LineKind.Person);
+    vm.SelectedResource = pz;
+    var street = F(pz, "a.s");
+    var before = street.Preview;
+    street.RegexFind = @"^(Boulevard|Rue)\b";
+    street.RegexReplace = "Bd";
+    Check(street.HasRegex && street.Preview == before.Replace("Boulevard", "Bd").Replace("Rue", "Bd"), $"regex appliquée : {before} → {street.Preview}");
+    street.RegexReplace = null;
+    Check(!street.Preview.Contains("Boulevard") && !street.Preview.Contains("Rue"), $"remplacement vide = suppression : {street.Preview}");
+    street.RegexFind = "(";
+    Check(street.HasPreviewError && street.Preview.StartsWith("invalid regex"), "regex invalide signalée : " + street.Preview);
+    street.RegexFind = @"\w";
+    street.RegexReplace = "x";
+    street.RegexOnlyWhenAnonymized = true;
+    Check(street.Preview == before, "« only when anonymized » : pas appliquée sans anonymisation");
+    vm.Anonymize = true;
+    Check(street.Preview == "\"Anonymized street\"", "anonymisation : la rue est de toute façon remplacée → " + street.Preview);
+    var city = F(pz, "a.c");
+    city.RegexFind = @"\w";
+    city.RegexReplace = "*";
+    city.RegexOnlyWhenAnonymized = true;
+    Check(city.Preview.Trim('"').All(c => c == '*' || c == ' ' || c == '-'), "regex « only when anonymized » active : ville masquée → " + city.Preview);
+    vm.Anonymize = false;
+    Check(!city.Preview.Contains('*'), "anonymisation coupée : ville réelle → " + city.Preview);
+    // Retour à l'état initial
+    city.RegexFind = null; city.RegexReplace = null; city.RegexOnlyWhenAnonymized = false;
+    street.RegexFind = null; street.RegexReplace = null; street.RegexOnlyWhenAnonymized = false;
+    Check(street.Preview == before && !street.HasRegex, "regex retirée : valeur d'origine");
+}
+
+Console.WriteLine("\n== Anonymisation ==");
+{
+    var real = vm.GenerateAsync().Result!;
+    vm.Anonymize = true;
+    var anon = vm.GenerateAsync().Result!;
+    var again = vm.GenerateAsync().Result!;
+    Check(anon.Anonymized && !real.Anonymized && anon.Warnings[0].StartsWith("Anonymized"), "fichier marqué anonymisé + avertissement");
+    Check(anon.Lines.Count == real.Lines.Count && anon.ToJsonl() == again.ToJsonl(), "même nombre de lignes, résultat stable d'une génération à l'autre");
+    var rp = real.Lines.Where(l => l.Kind == LineKind.Person).ToList();
+    var ap = anon.Lines.Where(l => l.Kind == LineKind.Person).ToList();
+    var realText = string.Join("\n", rp.Select(l => l.Compact));
+    var anonText = string.Join("\n", ap.Select(l => l.Compact));
+    foreach (var secret in new[] { "Martin", "Dubois", "Marie", "8507300", "Roi Albert", "Rue Haute" })
+        Check(realText.Contains(secret) && !anonText.Contains(secret), $"« {secret} » absent du fichier anonymisé");
+    var p0 = ap[0].Json;
+    Check(p0["ln"]![0]!.ToString().StartsWith("ANON-") && p0["a"]!["s"]!.ToString() == "Anonymized street" && p0["a"]!["b"] is null
+          && p0["a"]!["p"]!.ToString() == rp[0].Json["a"]!["p"]!.ToString(), $"personne : {ap[0].Compact}");
+    var ssin = p0["i"]?["ssin"]?.ToString() ?? "";
+    var ssinOk = ssin.Length == 11 && 97 - long.Parse(ssin[..9]) % 97 == long.Parse(ssin[9..]);
+    Check(ssinOk && ssin != rp[0].Json["i"]?["ssin"]?.ToString(), $"n° national fictif valide (modulo 97) : {ssin}");
+    Check(anon.Lines.Where(l => l.HasErrors).Select(l => l.Index).SequenceEqual(real.Lines.Where(l => l.HasErrors).Select(l => l.Index)),
+          $"mêmes lignes en erreur avec ou sans anonymisation ({real.Lines.Count(l => l.HasErrors)}) : l'aperçu anonymisé reste fidèle");
+    var badReal = real.Lines.First(l => l.Errors.Any(e => e.StartsWith("i.ssin")));
+    var badAnon = anon.Lines[badReal.Index - 1];
+    Check(badAnon.Errors.Any(e => e.StartsWith("i.ssin")) && !badAnon.Compact.Contains(badReal.Json["i"]!["ssin"]!.ToString()),
+          $"n° national invalide dans la source → fictif mais toujours signalé : {badAnon.Errors.First(e => e.StartsWith("i.ssin"))}");
+    var keys = ap.Select(l => l.Key!).ToHashSet();
+    var refs = anon.Lines.Where(l => l.Kind == LineKind.Fiche).Select(l => l.Json["b"]?.ToString()).Where(x => x != null).ToList();
+    Check(keys.All(x => x.StartsWith("P-")) && refs.Count > 0 && refs.All(r => keys.Contains(r!)), $"clés des personnes anonymisées, fiches toujours liées ({refs.Count} références)");
+    var rf = real.Lines.First(l => l.Kind == LineKind.Fiche).Json.DeepClone().AsObject();
+    var af = anon.Lines.First(l => l.Kind == LineKind.Fiche).Json.DeepClone().AsObject();
+    Check(af["c"]!.ToString().StartsWith("C-") && anon.Lines.Any(l => l.Kind == LineKind.Contact && l.Key == af["c"]!.ToString()), "contact anonymisé, fiche toujours liée");
+    foreach (var x in new[] { "b", "c" }) { rf.Remove(x); af.Remove(x); }
+    Check(JsonNode.DeepEquals(rf, af), "fiches : montants et zones identiques (seules les références au bénéficiaire et au contact changent)");
+    Check(anon.Lines.Where(l => l.Kind == LineKind.Organisation).Select(l => l.Compact).SequenceEqual(real.Lines.Where(l => l.Kind == LineKind.Organisation).Select(l => l.Compact)),
+          "débiteur (organisation) inchangé");
+    var pv = vm.Resources.First(r => r.Kind == LineKind.Person);
+    vm.SelectedResource = pv;
+    Check(pv.PreviewJson.Contains("ANON-") && !pv.PreviewJson.Contains("Martin") && F(pv, "ln").Preview.Contains("ANON-"), "aperçu du mapping anonymisé aussi");
+    Check(ap[0].Compact.Contains(F(pv, "ln").Preview.Trim('[', ']')), "mêmes valeurs fictives dans l'aperçu du mapping et dans le fichier");
+    vm.Anonymize = false;
+    Check(vm.GenerateAsync().Result!.ToJsonl() == real.ToJsonl(), "décoché : données réelles");
+}
+
 Console.WriteLine("\n== Ressources partagées entre types de fiche ==");
 {
     var debtor = vm.Resources.First(r => r.Model.Name == "Debtor");

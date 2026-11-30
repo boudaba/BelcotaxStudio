@@ -59,6 +59,12 @@ public sealed class FieldMapping
     public string? ValueMap { get; set; }
     /// <summary>Format de date de la source si la détection automatique ne suffit pas (ex. "dd/MM/yy").</summary>
     public string? DateFormat { get; set; }
+    /// <summary>Expression régulière cherchée dans la valeur (après la transformation, avant les correspondances).</summary>
+    public string? RegexFind { get; set; }
+    /// <summary>Remplacement ($1, ${nom}… acceptés) ; vide = les parties trouvées sont supprimées.</summary>
+    public string? RegexReplace { get; set; }
+    /// <summary>La regex ne s'applique que lorsque l'anonymisation est activée (masquer une donnée sensible).</summary>
+    public bool RegexOnlyWhenAnonymized { get; set; }
 
     [JsonIgnore] public bool IsUsed => Mode != MappingMode.None;
 }
@@ -595,6 +601,9 @@ public sealed class GeneratedLine
 
 public sealed class GenerationResult
 {
+    /// <summary>Données personnelles remplacées par des valeurs fictives : fichier de test, à ne pas envoyer au SPF.</summary>
+    public bool Anonymized { get; set; }
+
     public List<GeneratedLine> Lines { get; } = new();
     public List<string> Errors { get; } = new();
     public List<string> Warnings { get; } = new();
@@ -762,8 +771,34 @@ public sealed class Generator
                 return null;
         }
         if (v is null) return null;
-        return ValueConverter.ApplyTransform(v, fm.Transform);
+        v = ValueConverter.ApplyTransform(v, fm.Transform);
+        if (!string.IsNullOrEmpty(fm.RegexFind) && (!fm.RegexOnlyWhenAnonymized || Anonymizer != null))
+        {
+            v = ApplyRegex(v, fm.RegexFind, fm.RegexReplace, out error);
+            if (error != null) return null;
+        }
+        return v;
     }
+
+    private readonly Dictionary<string, Regex?> _regexes = new(StringComparer.Ordinal);
+
+    /// <summary>Rechercher / remplacer par expression régulière (délai max : la regex ne peut pas bloquer la génération).</summary>
+    private string? ApplyRegex(string value, string pattern, string? replacement, out string? error)
+    {
+        error = null;
+        if (!_regexes.TryGetValue(pattern, out var rx))
+        {
+            try { rx = new Regex(pattern, RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(250)); }
+            catch (ArgumentException ex) { rx = null; error = $"invalid regex: {ex.Message}"; }
+            _regexes[pattern] = rx;
+        }
+        if (rx is null) { error ??= "invalid regex"; return null; }
+        try { return rx.Replace(value, replacement ?? "").Trim(); }
+        catch (RegexMatchTimeoutException) { error = "the regex takes too long on this value: simplify it"; return null; }
+    }
+
+    /// <summary>Anonymisation active : données personnelles remplacées par des valeurs fictives (null = désactivée).</summary>
+    public Anonymizer? Anonymizer { get; set; }
 
     /// <summary>
     /// Lit une cellule : « B4 » (fixe), « Feuil2!B4 », ou « C* » = colonne C de la ligne en cours
@@ -807,15 +842,20 @@ public sealed class Generator
         return result.Trim();
     }
 
-    /// <summary>Valeur finale d'une zone, telle qu'elle sera écrite dans le JSON (pour l'aperçu).</summary>
-    public (JsonNode? Node, string? Error) Evaluate(FieldMapping fm, TargetField field, RowContext ctx)
+    /// <summary>
+    /// Valeur finale d'une zone, telle qu'elle sera écrite dans le JSON.
+    /// <paramref name="kind"/> : type de ligne, pour l'anonymisation des données personnelles (personne, contact).
+    /// </summary>
+    public (JsonNode? Node, string? Error) Evaluate(FieldMapping fm, TargetField field, RowContext ctx, LineKind? kind = null)
     {
         if (fm.Mode == MappingMode.Resource) return (null, null);
         var raw = EvaluateRaw(fm, ctx, out var error);
         if (error != null) return (null, error);
         if (raw is null) return (null, null);
         var map = ValueConverter.ParseValueMap(fm.ValueMap);
-        return ValueConverter.Convert(raw, field, fm.DateFormat, map.Count > 0 ? map : null);
+        var (node, err) = ValueConverter.Convert(raw, field, fm.DateFormat, map.Count > 0 ? map : null);
+        if (err is null && node != null && Anonymizer != null && kind is LineKind k) node = Anonymizer.Field(k, field.Path, node);
+        return (node, err);
     }
 
     // ---------- Génération complète ----------
@@ -898,8 +938,10 @@ public sealed class Generator
         result.Lines.AddRange(resourceLines.OrderBy(l => l.Kind switch { LineKind.Contact => 0, LineKind.Organisation => 1, _ => 2 }));
         result.Lines.AddRange(ficheLines);
         for (var i = 0; i < result.Lines.Count; i++) result.Lines[i].Index = i + 1;
+        if (Anonymizer != null) result.Warnings.Insert(0, Anonymizer.Notice);
 
         Validate(result, progress: progress?.Sub(0.45, 1));
+        result.Anonymized = Anonymizer != null;
         return result;
     }
 
@@ -925,7 +967,7 @@ public sealed class Generator
             }
             else
             {
-                var (n, err) = Evaluate(fm, field, ctx);
+                var (n, err) = Evaluate(fm, field, ctx, ts.Kind);
                 if (err != null) { errors.Add($"{label}: {err}{Where(fm)}"); continue; }
                 node = n;
             }
@@ -1599,4 +1641,135 @@ public sealed class CountryTable
         335;ZM;Zambie
         344;ZW;Zimbabwe
         """;
+}
+
+// ===================== Anonymisation =====================
+
+/// <summary>
+/// Remplace les données personnelles des personnes et des contacts par des valeurs fictives mais valides
+/// (le fichier reste conforme aux schémas : n° national avec un bon modulo 97, e-mail et téléphone au bon format…).
+/// Une même valeur d'origine donne toujours le même remplaçant (avec le même anonymiseur) : les liens entre
+/// fiches et bénéficiaires et les doublons restent visibles. Le sel est aléatoire : impossible de retrouver
+/// un n° national en essayant toutes les combinaisons.
+/// Conservés : montants, codes postaux, villes, pays, langue, organisations (débiteur…), clés des fiches.
+/// </summary>
+public sealed class Anonymizer
+{
+    private readonly byte[] _salt;
+
+    public Anonymizer(byte[]? salt = null) => _salt = salt ?? System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
+
+    public string Notice =>
+        "Anonymized: names, national numbers, birth dates, addresses, e-mails and phones of persons and contacts are replaced by fictitious values — for tests or sharing only, do not send this file to the SPF";
+
+    private static readonly string[] FirstNames =
+    {
+        "Alex", "Sam", "Charlie", "Robin", "Camille", "Dominique", "Claude", "Jo", "Lou", "Noa",
+        "Eden", "Sacha", "Morgan", "Maxime", "Ariel", "Andrea", "Kim", "Jules", "Louison", "Mika"
+    };
+
+    /// <summary>Remplaçant de la valeur d'une zone, ou la valeur elle-même si la zone n'est pas personnelle.</summary>
+    public JsonNode? Field(LineKind kind, string path, JsonNode value)
+    {
+        if (kind is not (LineKind.Person or LineKind.Contact)) return value;
+        switch (path)
+        {
+            case "k": return Text(value, v => (kind == LineKind.Person ? "P-" : "C-") + Code(path, v, 8));
+            case "fn": return Each(value, v => FirstNames[Number(path, v) % FirstNames.Length]);
+            case "ln": return Each(value, v => "ANON-" + Code(path, v, 4));
+        }
+        if (kind == LineKind.Contact)
+            return path switch
+            {
+                "e" => Text(value, v => $"anon.{Code(path, v, 6).ToLowerInvariant()}@example.com"),
+                "p.m" => Text(value, v => "+32470" + Digits(path, v, 6)),
+                "p.l" => Text(value, v => "+3220" + Digits(path, v, 6)),
+                _ => value
+            };
+        return path switch
+        {
+            "i.ssin" => Text(value, FakeSsin),
+            "i.cbein" => Text(value, FakeCbe),
+            "i.tin" => Text(value, v => "ANON" + Code(path, v, 8)),
+            "bd" => Text(value, v => (v.Length >= 4 && int.TryParse(v[..4], out var y) ? y : 1980) + "-01-01"), // l'année seule
+            "bp" => JsonValue.Create("Anonymized"),
+            "a.s" => JsonValue.Create("Anonymized street"),
+            "a.n" => JsonValue.Create("1"),
+            "a.b" => null,
+            _ => value
+        };
+    }
+
+    /// <summary>
+    /// N° national fictif : date de naissance 1940–1999 tirée du hasard, modulo 97 correct.
+    /// Un n° d'origine invalide donne un n° fictif invalide : l'aperçu anonymisé montre les mêmes erreurs.
+    /// </summary>
+    private string FakeSsin(string original)
+    {
+        if (!Mod97Ok(original, 9, allow2000: true)) return Broken(original, Fake(original));
+        return Fake(original);
+    }
+
+    private string Fake(string original)
+    {
+        var h = Number("ssin", original);
+        var yy = 40 + (int)(h % 60);
+        var mm = 1 + (int)(h / 60 % 12);
+        var dd = 1 + (int)(h / 720 % 28);
+        var seq = 1 + (int)(h / 20160 % 997);
+        var basis = long.Parse($"{yy:00}{mm:00}{dd:00}{seq:000}");
+        return $"{basis:000000000}{97 - basis % 97:00}";
+    }
+
+    /// <summary>N° d'entreprise fictif (0xxxxxxx + modulo 97) ; invalide si celui d'origine l'est.</summary>
+    private string FakeCbe(string original)
+    {
+        var n = 1_000_000 + Number("cbein", original) % 8_999_999;
+        var fake = $"{n:00000000}{97 - n % 97:00}";
+        return Mod97Ok(original, 8, allow2000: false) ? fake : Broken(original, fake);
+    }
+
+    /// <summary>11 (ou 10) chiffres dont les 2 derniers = 97 − (début mod 97) ; nés en 2000+ : « 2 » devant le début.</summary>
+    private static bool Mod97Ok(string v, int bodyLength, bool allow2000)
+    {
+        if (v.Length != bodyLength + 2 || !v.All(char.IsAsciiDigit)) return false;
+        var body = long.Parse(v[..bodyLength]);
+        var check = long.Parse(v[bodyLength..]);
+        return 97 - body % 97 == check || (allow2000 && 97 - (2_000_000_000 + body) % 97 == check);
+    }
+
+    /// <summary>Version fictive volontairement invalide (même longueur, contrôle faux) d'un identifiant invalide.</summary>
+    private static string Broken(string original, string validFake)
+    {
+        if (original.Length != validFake.Length || !original.All(char.IsAsciiDigit)) return new string('0', Math.Max(1, original.Length));
+        var check = (int.Parse(validFake[^2..]) + 1) % 100;
+        return validFake[..^2] + check.ToString("00");
+    }
+
+    private static JsonNode? Text(JsonNode value, Func<string, string> f) =>
+        value is JsonValue v && v.TryGetValue<string>(out var s) ? JsonValue.Create(f(s)) : value;
+
+    private static JsonNode Each(JsonNode value, Func<string, string> f) => value switch
+    {
+        JsonArray a => new JsonArray(a.Select(x => (JsonNode?)JsonValue.Create(f(x?.ToString() ?? ""))).ToArray()),
+        _ => Text(value, f)!
+    };
+
+    private byte[] Hash(string scope, string value)
+    {
+        using var h = new System.Security.Cryptography.HMACSHA256(_salt);
+        return h.ComputeHash(Encoding.UTF8.GetBytes(scope + "\u0001" + value.Trim().ToUpperInvariant()));
+    }
+
+    private long Number(string scope, string value) => (long)(BitConverter.ToUInt64(Hash(scope, value), 0) % 1_000_000_000_000UL);
+
+    private string Code(string scope, string value, int length)
+    {
+        const string alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // sans 0/O ni 1/I
+        var bytes = Hash(scope, value);
+        return new string(Enumerable.Range(0, length).Select(i => alphabet[bytes[i] % alphabet.Length]).ToArray());
+    }
+
+    private string Digits(string scope, string value, int length) =>
+        (Number(scope, value) % (long)Math.Pow(10, length)).ToString(new string('0', length));
 }
