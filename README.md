@@ -1,0 +1,95 @@
+# Belcotax Studio
+
+Application Windows (WPF, thème sombre) qui transforme des fichiers **CSV** ou **Excel** en fichier **JSON Lines** pour **Belcotax-on-web 2.0**. Toute la configuration se fait dans l'interface et s'enregistre dans un profil réutilisable.
+
+Tout repose sur le zip des schémas du SPF (`161-schemas-preproduction-bow.zip`). Les 36 fiches 281.xx, les libellés des zones, les codes permis et les contrôles viennent de là : aucune fiche n'est codée en dur.
+
+## Démarrer
+
+Prérequis : Windows 10/11 et le SDK .NET 8 (ou Visual Studio 2022).
+
+```powershell
+# Optionnel : déposez le zip du SPF dans src\Belcotax.Studio\ pour qu'il soit chargé automatiquement
+dotnet run --project src\Belcotax.Studio -c Release
+```
+
+Pour une version à distribuer, sans installation de .NET sur le poste :
+
+```powershell
+dotnet publish src\Belcotax.Studio -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -o publish
+```
+
+Aucune dépendance NuGet : la lecture d'Excel (.xlsx), du CSV et la validation sont intégrées.
+
+## Utilisation
+
+1. **⚙ Préférences** (en haut à droite) :
+   - cochez les **formats d'attestation** que vous utilisez (281.10, 281.50…) : aucun n'est coché au premier lancement ;
+   - c'est aussi là que se changent le zip des schémas du SPF et la langue des libellés.
+2. **Income year** (en haut) : l'année de revenus. Les années disponibles sont celles des zips de schémas chargés dans les Préférences (« + Add another year… » : un zip par année). En changeant d'année, la configuration du type de fiche (source, ressources, mapping) est conservée ; seul le type `$s` passe à l'année choisie (`urn:f:d:2027:10:2`). Dans les modèles, `{#year}` vaut l'année de revenus : les clés de fiches par défaut l'incluent (`F28110-{#year}-{#row}`), car le SPF refuse de mettre à jour une fiche existante avec une autre année.
+3. **Attestation** (en haut) : choisissez le format parmi ceux cochés. Dans la liste ouverte, tapez « 281.5 » ou « pension » pour la filtrer. Entrée prend le premier résultat, ↓ descend dans la liste et Échap la ferme. Chaque format a sa propre configuration, **enregistrée automatiquement** à chaque changement d'écran ou de format et à la fermeture. Au démarrage, le dernier format utilisé est rouvert.
+4. **Source** : le fichier CSV ou Excel, la **ligne d'en-têtes** (0 = pas d'en-têtes), la **première ligne de données** (« First data row », par ex. 5) et, si besoin, la **dernière** (pour s'arrêter avant une ligne de totaux). Chaque ligne lue produit une fiche et son bénéficiaire.
+   - Pour un Excel : la feuille et la ligne d'en-têtes.
+   - Pour un CSV : le séparateur et l'encodage sont détectés.
+5. **Ressources** : le contact et le débiteur (fixes), et les bénéficiaires (une personne par ligne). **✨ Suggérer** relie les colonnes évidentes.
+6. **Mapping** : pour chaque zone de la fiche, d'où vient la valeur. Les colonnes sont affichées avec leur lettre (`C · Brut`) ; une colonne lit la cellule de la ligne en cours (C5, C6, C7…). Syntaxe **`C*`** en mode *Cell* : colonne C, ligne en cours (aussi `Feuil2!C*` pour la même ligne d'une autre feuille, et `{C*}` dans un modèle). `B4` reste une cellule fixe.
+   - Les choix possibles : colonne, valeur fixe, cellule (`Paramètres!B2`), modèle (`F-{Matricule}`) ou ressource (`d`, `b`, `c`…).
+   - L'aperçu et le JSON se mettent à jour en direct.
+7. **Aperçu & export** : les lignes validées avec les schémas du SPF, puis **Exporter** (Ctrl+E). Le fichier est en UTF-8 sans BOM. Le bouton « Valider un .jsonl… » contrôle un fichier existant.
+   - **Gros envois** (le SPF annonce une taille maximale par envoi) : l'option « Resources and fiches in separate files » produit `…-1-resources.jsonl` puis `…-2-fiches.jsonl`. « Max fiches per file » découpe les fiches en plusieurs fichiers (`…-part1.jsonl`, `…-part2.jsonl`…) ; sans séparation, chaque partie reprend les personnes, le débiteur et le contact dont ses fiches ont besoin et peut être envoyée seule. Le nombre de fichiers prévu s'affiche avant l'export.
+   - **Une personne = un individu** : une personne dont le nom contient « & », « + », « / », « et », « en » ou « and » (par ex. « Jean & Marie Dupont ») est signalée, car le SPF n'accepte pas les couples dans une seule entité.
+
+**🌍 Country codes** (en haut) : Belcotax attend un code pays INS à 3 chiffres (150 = Belgique). La table relie les valeurs de vos fichiers (nom, code ISO…) à un pays ; elle est pré-remplie depuis la liste officielle des codes pays (Sécurité sociale, annexe 5, version 2026/2), avec les noms français, les codes ISO et les noms néerlandais / anglais des pays courants. Un **convertisseur intelligent** reconnaît aussi les valeurs absentes de la table. Il essaie dans l'ordre : vos correspondances, puis le code INS et les noms connus (français, anglais, nom local, ISO à 2 et 3 lettres : `Belgium`, `BEL`…), puis la valeur nettoyée (`Kingdom of Belgium`, `Royaume de Belgique`), puis un nom de pays contenu dans la valeur (`Bruxelles, Belgique`), et enfin une faute de frappe légère (`Belgiun`). Les deux dernières étapes ne répondent que si un seul pays correspond clairement. La zone **Try** montre le résultat d'une valeur. **Detect from source** ajoute en tête les valeurs inconnues, à compléter, et les valeurs trouvées de façon approximative, avec leur pays suggéré à confirmer (✓ OK). La table est enregistrée dans `%AppData%\BelcotaxStudio\countries.json`.
+
+**Ressources partagées** (onglet Resources) : donnez un **Title** à une ressource (par ex. « Exemple SRL (débiteur) ») puis cliquez **🔗 Share with other certificate types** (en haut de la ressource). Elle est enregistrée dans la bibliothèque commune (`%AppData%\BelcotaxStudio\shared-resources.json`). Dans un autre type de fiche, **Add a resource › From the shared library…** liste les ressources partagées, avec les types qui les utilisent, et les ajoute. Une ressource partagée reste liée : une modification faite dans un type s'applique à tous. Chaque type garde sa propre source. Une nouvelle configuration reprend automatiquement le contact et les organisations fixes déjà partagés. **Unlink** fait une copie propre au type en cours. **Remove from 281.xx** retire la ressource de ce type seulement. ✕ dans la liste retire la ressource de la bibliothèque, et les types qui l'utilisaient en gardent une copie.
+
+**Gros fichiers** : le chargement d'une source, la génération (onglet Aperçu), l'export, la validation d'un .jsonl et « Detect from source » tournent en arrière-plan. Au-delà de 0,3 seconde, une fenêtre affiche l'étape en cours, une barre de progression et un bouton **Cancel**. Un export annulé ne laisse aucun fichier partiel. Fermer l'application pendant un traitement l'annule proprement. L'aperçu du mapping ligne par ligne reste instantané.
+
+L'année suivante : choisissez le format, puis dans **Source**, faites « Changer de fichier » et exportez. **Réinitialiser** (à côté du format) efface sa configuration.
+
+Les configurations sont dans `%AppData%\BelcotaxStudio\configs` (un fichier par type de fiche, par ex. `281.10.json`, valable pour toutes les années) : vous pouvez les sauvegarder ou les copier sur un autre poste.
+
+## Conversions automatiques (selon le type de la zone)
+
+| Source | Résultat |
+|---|---|
+| `42.850,00 €`, `1 234,5`, `1234.56` | `42850.00` |
+| `31/12/2026`, `31-12-26`, date Excel | `"2026-12-31"` |
+| `Oui` / `Non` (codes 1/0), `1` pour `01`, libellé exact du code | code permis |
+| `85.07.30-033.28` (NISS), `BE 0403.123.486` (BCE) | chiffres seuls |
+| `02 123 45 67`, `0032…` | `+3221234567` |
+| `Belgique`, `BE`, `België`, `Pays-Bas`, `NL`… | code pays INS (`150`, `129`…), via la table **Country codes** |
+| `F, J` pour une zone liste (ex. 2099) | `["F","J"]` |
+
+Si ça ne suffit pas, utilisez les colonnes **Transformation** et **Correspondances**. Les transformations : MAJUSCULES, chiffres seuls, 1er mot / après le 1er mot pour séparer « MARTIN Marie »… Les correspondances s'écrivent par exemple `Temps plein=1; *=0`, ou pour une date `dd/MM/yy`.
+
+Un pays inconnu est signalé (« add it in Country codes ») : ajoutez la valeur dans la table, une fois pour toutes.
+
+## Structure
+
+```
+src/Belcotax.Core/            bibliothèque .NET 8, sans WPF (testable partout)
+    Schemas.cs                schémas du SPF : chargement, validation, règles Belcotax, catalogue des zones
+    Sources.cs                lecteurs CSV et Excel (.xlsx)
+    Mapping.cs                profil, conversions, suggestions automatiques, génération et validation du JSON Lines
+    ViewModels.cs             logique de l'interface (MVVM)
+src/Belcotax.Studio/          application WPF
+    App.xaml(.cs)             démarrage, dialogues Windows
+    MainWindow.xaml(.cs)      la fenêtre et ses 4 écrans
+    Themes/Dark.xaml          thème sombre
+tests/Belcotax.Tests/         tests de bout en bout, sans fenêtre (Program.cs)
+exemples/                     paie-2026.csv, paie-2026.xlsx, belcotax-2026-multi-clients.jsonl
+```
+
+Le bouton **« Valider un .jsonl… »** (écran Aperçu) contrôle un fichier déjà produit, par ce programme ou par un logiciel de paie.
+
+```powershell
+dotnet run --project tests\Belcotax.Tests -- src\Belcotax.Studio\161-schemas-preproduction-bow.zip exemples
+```
+
+## Limites de cette V1
+
+- Excel : `.xlsx` / `.xlsm` uniquement (un `.xls` doit être réenregistré en `.xlsx`). Pour les formules, c'est la dernière valeur calculée par Excel qui est lue.
+- Une zone « tableau d'objets » (par ex. 4020, autres codes) ne reçoit qu'un seul élément.
+- Les règles métier du SPF absentes des schémas ne sont pas vérifiées. Le test final reste l'environnement de test de Belcotax-on-web.
+- Les schémas sont ceux de **préproduction** : remplacez le zip quand le SPF publie la version définitive.

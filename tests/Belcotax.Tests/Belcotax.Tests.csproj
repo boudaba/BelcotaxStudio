@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Tests de bout en bout (sans fenêtre). Usage : dotnet run, puis le zip des schémas et le dossier exemples -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Belcotax.Core\Belcotax.Core.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>BelcotaxStudio</AssemblyName>
+    <RootNamespace>Belcotax.Studio</RootNamespace>
+    <!-- Permet de compiler aussi depuis Linux/macOS (l'exécution reste Windows) -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Belcotax.Core\Belcotax.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Déposez le zip des schémas du SPF à côté du .csproj : il sera copié à côté de l'exécutable -->
+    <None Include="*.zip" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

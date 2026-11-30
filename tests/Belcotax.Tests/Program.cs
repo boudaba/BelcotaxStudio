@@ -1,0 +1,581 @@
+// Tests de bout en bout, sans fenêtre : session complète dans l'interface (CSV), source Excel, validation de fichiers.
+// Usage : dotnet run -- <161-schemas-preproduction-bow.zip> <dossier exemples>
+using Belcotax.Core;
+using System.Text.Json.Nodes;
+
+var zip = args[0]; var examples = args[1];
+var csv = Path.Combine(examples, "paie-2026.csv");
+var outDir = Directory.CreateTempSubdirectory("belcotax-tests").FullName;
+Console.WriteLine("== Session dans l'interface (CSV) ==");
+var dlg = new FakeDialogs();
+var vm = new MainViewModel(dlg);
+vm.Start();
+Check(vm.LoadSchemas(zip, false), "schémas chargés");
+Check(vm.ShowNoFormat && !vm.HasFormat, "aucune attestation choisie : écran d'invitation");
+Check(!vm.FormatOptions.Any() && vm.Formats.All(f => !f.IsVisible), "premier lancement : aucun format coché, liste Attestation vide");
+// Préférences : ne garder que 281.10 et 281.50
+vm.IsPreferencesOpen = true;
+vm.UncheckAllFormatsCommand.Execute(null);
+Check(!vm.FormatOptions.Any() && vm.NoFormatHint.Contains("Preferences"), "rien de coché : liste Attestation vide, invitation à ouvrir les préférences");
+vm.FormatSearch = "281.10"; vm.Formats.Single().IsVisible = true;
+vm.FormatSearch = "281.50"; vm.Formats.Single().IsVisible = true;
+vm.FormatSearch = "";
+vm.IsPreferencesOpen = false;
+Check(vm.FormatOptions.Select(f => f.Title).SequenceEqual(new[] { "281.10", "281.50" }), "liste Attestation = formats cochés : " + string.Join(", ", vm.FormatOptions.Select(f => f.Title)));
+// Filtre de la liste « Attestation » (texte tapé dans le popup)
+vm.IsPreferencesOpen = true; vm.CheckAllFormatsCommand.Execute(null); vm.IsPreferencesOpen = false;
+vm.FormatFilter = "281.5";
+Check(vm.FormatOptions.All(f => f.Title.StartsWith("281.5")) && vm.FormatOptions.Any(), "filtre « 281.5 » : " + string.Join(", ", vm.FormatOptions.Select(f => f.Title)));
+vm.FormatFilter = "pension";
+Check(vm.FormatOptions.Any() && vm.FormatOptions.All(f => (f.Description ?? "").Contains("ension", StringComparison.OrdinalIgnoreCase)), "filtre « pension » (sur la description) : " + string.Join(", ", vm.FormatOptions.Select(f => f.Title)));
+vm.FormatFilter = "";
+vm.IsPreferencesOpen = true; vm.UncheckAllFormatsCommand.Execute(null);
+vm.FormatSearch = "281.10"; vm.Formats.Single().IsVisible = true;
+vm.FormatSearch = "281.50"; vm.Formats.Single().IsVisible = true;
+vm.FormatSearch = ""; vm.IsPreferencesOpen = false;
+// Écran principal : choix de l'attestation
+vm.SelectedFormat = vm.FormatOptions.First();
+Check(vm.HasFormat && vm.WindowTitle.EndsWith("281.10") && vm.SelectedTab == 0, "281.10 choisi : nouvelle configuration, écran Source");
+vm.FormatFilter = "281.50";
+Check(vm.FormatOptions.Select(f => f.Title).SequenceEqual(new[] { "281.50", "281.10" }), "filtre : la sélection en cours (281.10) reste dans la liste, après les résultats");
+vm.FormatFilter = "";
+Check(vm.Fiches.Count == 1 && vm.SelectedFiche!.Target!.Title == "281.10", "le mapping porte sur la fiche 281.10");
+Console.WriteLine($"Ressources par défaut : {string.Join(", ", vm.Resources.Select(r => r.Display))}");
+
+dlg.NextOpen = csv;
+vm.AddSourceCommand.Execute(null); vm.WhenIdle().Wait();
+var src = vm.SelectedSource!;
+Console.WriteLine($"Source : {src.Info} | aperçu {src.Preview!.Rows.Count} lignes, colonnes {string.Join(",", src.Preview.Columns.Cast<System.Data.DataColumn>().Take(4).Select(c => c.Caption))}…");
+Check(vm.Resources.All(r => r.Source == src), "ressources branchées sur la source");
+
+FieldViewModel F(MappingViewModel m, string path) { m.Search = ""; return m.VisibleFields.Concat(new FieldViewModel[0]).First(f => f.Path == path); }
+
+// Contact
+var contact = vm.Resources[0]; vm.SelectedResource = contact;
+var e = F(contact, "e"); e.Mode = MappingMode.Constant; e.Value = "paie@exemple.be";
+Console.WriteLine($"Contact aperçu e = {e.Preview}");
+// Débiteur
+var deb = vm.Resources[1];
+var n = F(deb, "n.fr"); n.Mode = MappingMode.Constant; n.Value = "Exemple SRL";
+var cb = F(deb, "i.cbein"); cb.Mode = MappingMode.Constant; cb.Value = "0403.123.486";
+Console.WriteLine($"Débiteur cbein aperçu = {cb.Preview} ; summary = {deb.Summary}");
+// Colonne sur ressource fixe → erreur d'aperçu attendue
+var bad = F(deb, "a.c"); bad.Mode = MappingMode.Column; bad.Column = "Localité";
+Check(bad.HasPreviewError, $"erreur colonne sur ressource fixe : {bad.Preview}");
+bad.Mode = MappingMode.None;
+// Bénéficiaires : suggestion auto
+var pers = vm.Resources[2]; vm.SelectedResource = pers;
+pers.AutoMapCommand.Execute(null);
+Console.WriteLine($"Status : {vm.Status}");
+var k = F(pers, "k"); k.Value = "PERS-{Matricule}";
+Console.WriteLine($"Personne aperçu ligne 1 : ssin={F(pers, "i.ssin").Preview} k={k.Preview}");
+pers.NextRowCommand.Execute(null); pers.NextRowCommand.Execute(null);
+Console.WriteLine($"{pers.PreviewRowLabel} : ssin={F(pers, "i.ssin").Preview}");
+Console.WriteLine("JSON personne (aperçu) : " + pers.PreviewJson.Replace("\n", " ").Replace("  ", ""));
+
+// Mapping de la fiche
+var fiche = vm.SelectedFiche!;
+Console.WriteLine($"Fiche : {fiche.Display} — {fiche.Summary}");
+fiche.OnlyUsed = true; Console.WriteLine($"Zones visibles (utilisées/obligatoires) : {string.Join(", ", fiche.VisibleFields.Select(f => $"{f.Path}={f.Preview}"))}");
+fiche.OnlyUsed = false;
+fiche.Search = "rémun"; Console.WriteLine($"Recherche 'rémun' : {fiche.VisibleFields.Count} zones, ex. {string.Join(" | ", fiche.VisibleFields.Take(3).Select(f => f.Path + " " + f.Title))}");
+fiche.Search = "";
+void Col(string z, string c) { var f = F(fiche, z); f.Mode = MappingMode.Column; f.Column = c; }
+Col("2060", "Brut"); Col("2086", "Transport public"); Col("2055", "Date entrée"); Col("2038", "Frontalier");
+var fk = F(fiche, "k"); fk.Value = "F28110-{Matricule}";
+fiche.RequiredColumn = "Matricule";
+var ch = F(fiche, "2036"); ch.Mode = MappingMode.Constant;
+Console.WriteLine($"2036 constante à choix : IsChoiceConstant={ch.IsChoiceConstant}, valeur par défaut={ch.Value}, aperçu={ch.Preview}");
+ch.Mode = MappingMode.None;
+Console.WriteLine($"Aperçu 2060 = {F(fiche, "2060").Preview} ; JSON fiche :\n{fiche.PreviewJson}");
+
+// Robustesse : rechargement de la source et null envoyé par une liste déroulante
+src.Reload(); vm.WhenIdle().Wait();
+var f2060 = F(fiche, "2060");
+Check(f2060.Column == "L · Brut", "colonne enregistrée « Brut » affichée avec sa lettre : " + f2060.Column);
+f2060.Column = null;
+Check(f2060.Column == "L · Brut", "mapping conservé après rechargement et null de ComboBox");
+src.HeaderRow = 2; src.HeaderRow = 1; vm.WhenIdle().Wait();
+Check(F(fiche, "2060").Column == "L · Brut" && fiche.Columns.Contains("L · Brut"), "mapping conservé après changement de ligne d'en-têtes");
+fiche.RequiredColumn = null;
+Check(fiche.RequiredColumn == "A · Matricule", "colonne « ignorer si vide » conservée (avec sa lettre)");
+
+// Aperçu (onglet 3) + export
+vm.SelectedTab = 3; vm.WhenIdle().Wait();
+Console.WriteLine($"\nVerdict : {vm.Preview.Verdict}\n{vm.Preview.Counts}");
+foreach (var l in vm.Preview.Lines) Console.WriteLine($"  {l.Status} {l.Index}. {l.Title} {l.Key} — {l.Origin} {l.FirstMessage}");
+vm.Preview.Filter = "Errors";
+Console.WriteLine($"Filtre erreurs : {vm.Preview.Lines.Count} ligne(s) ; sélection = {vm.Preview.Selected?.Index} ; messages = {string.Join(" / ", vm.Preview.SelectedMessages)}");
+dlg.NextSave = Path.Combine(outDir, "export.jsonl");
+vm.ExportCommand.Execute(null); vm.WhenIdle().Wait();
+Console.WriteLine($"Export : {File.Exists(dlg.NextSave)} ({File.ReadAllLines(dlg.NextSave).Length} lignes) — {dlg.LastInfo?.Split('\n')[0]}");
+
+// Enregistrement automatique par format
+var jsonl10 = vm.Preview.Result!.ToJsonl();
+vm.SelectedFormat = vm.FormatOptions.Last(); // 281.50 : la configuration 281.10 est enregistrée au passage
+Check(File.Exists(MainViewModel.ConfigPath("281.10")), "configuration 281.10 enregistrée automatiquement (281.10.json, toutes années)");
+Check(vm.WindowTitle.EndsWith("281.50") && vm.Sources.Count == 0 && vm.SelectedTab == 0, "281.50 : configuration vierge, écran Source");
+vm.SelectedFormat = vm.FormatOptions.First();
+Check(vm.Sources.Count == 1 && vm.SelectedTab == 2, "retour sur 281.10 : source et mapping retrouvés, écran Mapping");
+Check(vm.GenerateAsync().Result!.ToJsonl() == jsonl10, "281.10 rechargé → même JSON Lines");
+vm.ConfirmClose();
+var vm2 = new MainViewModel(dlg);
+vm2.Start();
+Check(vm2.SelectedFormat?.Title == "281.10" && vm2.GenerateAsync().Result!.ToJsonl() == jsonl10, "redémarrage : dernier format rouvert, même JSON Lines");
+Console.WriteLine("\n== Ressources partagées entre types de fiche ==");
+{
+    var debtor = vm.Resources.First(r => r.Model.Name == "Debtor");
+    debtor.Name = "Exemple SRL (débiteur)";
+    vm.SelectedResource = debtor;
+    Check(vm.ShareLabel == "🔗 Share with other certificate types" && vm.RemoveLabel == "Delete", $"boutons : « {vm.ShareLabel} », « {vm.RemoveLabel} »");
+    vm.ShareResourceCommand.Execute(null);
+    Check(debtor.IsShared && debtor.Display.StartsWith("🔗 Exemple SRL") && vm.ShareLabel == "Unlink (own copy for 281.10)"
+          && File.Exists(Path.Combine(AppSettings.Folder, "shared-resources.json")), $"débiteur partagé : {debtor.Display}");
+    Check(debtor.SharedInfo.Contains("281.10"), "bandeau : " + debtor.SharedInfo);
+    var debtorId = debtor.Model.Id;
+
+    // 281.50 (configuration existante) : ajout depuis la bibliothèque
+    vm.SelectedFormat = vm.FormatOptions.First(f => f.Title == "281.50");
+    vm.IsSharedPickerOpen = true;
+    var item = vm.SharedLibrary.Single(i => i.Id == debtorId);
+    Check(item.Title == "Exemple SRL (débiteur)" && item.Kind == "Organisation" && item.Action == "Add", $"bibliothèque : {item.Title} · {item.Kind} · {item.UsedIn}");
+    vm.AddSharedResourceCommand.Execute(item);
+    var d50 = vm.SelectedResource!;
+    Check(d50.Model.Id == debtorId && d50.IsShared && !vm.IsSharedPickerOpen, "ajoutée dans 281.50 (même ressource)");
+    var nfr = d50.VisibleFields.First(f => f.Path == "n.fr");
+    Check(nfr.Value == "Exemple SRL", "zones reprises : n.fr = " + nfr.Value);
+    nfr.Value = "Exemple Nouveau Nom SRL";
+    Check(d50.SharedInfo.Contains("281.10") && d50.SharedInfo.Contains("281.50"), "utilisée dans 281.10 et 281.50");
+
+    // Retour sur 281.10 : la modification faite dans 281.50 est appliquée, la source propre est gardée
+    vm.SelectedFormat = vm.FormatOptions.First(f => f.Title == "281.10");
+    var d10 = vm.Resources.First(r => r.Model.Id == debtorId);
+    Check(d10.VisibleFields.First(f => f.Path == "n.fr").Value == "Exemple Nouveau Nom SRL", "281.10 : modification faite dans 281.50 reprise");
+    Check(d10.Model.SourceId == vm.Sources[0].Definition.Id, "281.10 garde sa propre source");
+    var g = vm.GenerateAsync().Result!;
+    Check(g.Lines.Any(l => l.Json["n"]?["fr"]?.ToString() == "Exemple Nouveau Nom SRL"), "JSON généré avec le nom partagé");
+
+    // Nouvelle configuration : le débiteur partagé remplace le débiteur vierge et la fiche y est liée
+    vm.SelectedFormat = vm.FormatOptions.First(f => f.Title == "281.50");
+    vm.ResetFormatCommand.Execute(null);
+    Check(vm.Resources.Any(r => r.Model.Id == debtorId) && !vm.Resources.Any(r => r.Model.Name == "Debtor")
+          && vm.Profile.Fiches[0].Fields.Values.Any(f => f.Mode == MappingMode.Resource && f.ResourceId == debtorId),
+          "nouvelle configuration : débiteur partagé repris et lié à la fiche");
+
+    // Arrêter le partage dans 281.10 : copie propre, nouvel id, références de la fiche suivies
+    vm.SelectedFormat = vm.FormatOptions.First(f => f.Title == "281.10");
+    vm.SelectedResource = vm.Resources.First(r => r.Model.Id == debtorId);
+    vm.ShareResourceCommand.Execute(null);
+    var own = vm.SelectedResource!;
+    Check(!own.IsShared && own.Model.Id != debtorId
+          && vm.Profile.Fiches[0].Fields.Values.Any(f => f.Mode == MappingMode.Resource && f.ResourceId == own.Model.Id)
+          && vm.Profile.Fiches[0].Fields.Values.All(f => f.ResourceId != debtorId), "Stop sharing : copie propre à 281.10, fiche reliée à la copie");
+    Check(vm.GenerateAsync().Result!.Lines.Count(l => l.Kind == LineKind.Organisation) == 1, "toujours un seul débiteur dans le fichier");
+
+    // Suppression de la bibliothèque : 281.50 garde sa copie
+    vm.IsSharedPickerOpen = true;
+    vm.DeleteSharedResourceCommand.Execute(vm.SharedLibrary.Single(i => i.Id == debtorId));
+    vm.IsSharedPickerOpen = false;
+    Check(!vm.SharedLibrary.Any(), "bibliothèque vide");
+    vm.SelectedFormat = vm.FormatOptions.First(f => f.Title == "281.50");
+    var kept = vm.Resources.FirstOrDefault(r => r.Model.Id == debtorId);
+    Check(kept != null && !kept.IsShared, "281.50 garde le débiteur, devenu propre à ce type");
+    vm.SelectedFormat = vm.FormatOptions.First(f => f.Title == "281.10");
+}
+// ===== Excel : tableau en ligne 3, débiteur et contact lus dans la feuille « Paramètres » =====
+Console.WriteLine("\n== Source Excel ==");
+{
+    var cat = vm.Catalog!;
+    var p = AutoMapper.NewProfile(cat);
+    var def = new SourceDefinition { Path = Path.Combine(examples, "paie-2026.xlsx"), Kind = SourceKind.Excel, Sheet = "Salariés", HeaderRow = 3 };
+    p.Sources.Add(def);
+    var (contactR, debtorR, persR) = (p.Resources[0], p.Resources[1], p.Resources[2]);
+    foreach (var r in p.Resources) r.SourceId = def.Id;
+    void Set(TargetMapping m, string z, MappingMode mode, string v, TransformKind t = TransformKind.None)
+    { var f = m.Field(z); f.Mode = mode; if (mode == MappingMode.Column) f.Column = v; else f.Value = v; f.Transform = t; }
+    Set(contactR, "e", MappingMode.Cell, "Paramètres!B4");
+    Set(debtorR, "n.fr", MappingMode.Cell, "Paramètres!B2");
+    Set(debtorR, "i.cbein", MappingMode.Cell, "Paramètres!B3");
+    var loaded = LoadedSource.Load(def);
+    AutoMapper.Apply(cat.Find(persR.S)!, loaded.Columns, persR);
+    Set(persR, "k", MappingMode.Template, "PERS-{Matricule}");
+    Set(persR, "ln", MappingMode.Column, "Nom complet", TransformKind.FirstWord);
+    Set(persR, "fn", MappingMode.Column, "Nom complet", TransformKind.AfterFirstWord);
+    var f10 = cat.Fiches.First(f => f.Title == "281.10");
+    var xf = new FicheMapping { Name = "Rémunérations", S = f10.S, SourceId = def.Id };
+    AutoMapper.InitFiche(xf, f10, p.Resources, cat);
+    AutoMapper.Apply(f10, loaded.Columns, xf);
+    Set(xf, "2055", MappingMode.Column, "Date d'entrée");
+    Set(xf, "2099", MappingMode.Column, "Avantages (codes)");
+    p.Fiches.Add(xf);
+    var res = new Generator(p, cat, new Dictionary<Guid, LoadedSource> { [def.Id] = loaded }).Generate();
+    foreach (var l in res.Lines) Console.WriteLine($"  {(l.HasErrors ? "✗" : "✓")} {l.Compact}{string.Concat(l.Errors.Select(e => " | " + e))}");
+    Check(!res.HasStructuralErrors && res.FicheCount == 2, "Excel : 2 fiches valides (cellules fixes, dates Excel, nom séparé, codes 2099)");
+    Check(res.Lines.Any(l => l.Compact.Contains("\"2055\":\"2026-03-01\"")) && res.Lines.Any(l => l.Compact.Contains("\"cbein\":\"0403123486\"")), "Excel : date et BCE convertis");
+}
+
+// ===== Colonnes par lettre et plage de lignes =====
+Console.WriteLine("\n== Colonnes par lettre, première / dernière ligne ==");
+{
+    var cat = vm.Catalog!;
+    // Excel lu sans en-têtes : colonnes A, B, C… ; données de la ligne 4 à la ligne 5
+    var def = new SourceDefinition { Path = Path.Combine(examples, "paie-2026.xlsx"), Kind = SourceKind.Excel, Sheet = "Salariés", HeaderRow = 0, FirstDataRow = 4 };
+    var lsrc = LoadedSource.Load(def);
+    Check(lsrc.Columns.Take(3).SequenceEqual(new[] { "A", "B", "C" }) && lsrc.DataRows.Count == 2, $"sans en-têtes : colonnes {string.Join(",", lsrc.Columns.Take(3))}…, {lsrc.DataRows.Count} lignes lues à partir de la ligne 4");
+    Check(lsrc.Value(lsrc.DataRows[0], "C") == "85073003328" && lsrc.Value(lsrc.DataRows[1], "C") == "90051512323",
+          $"colonne C lue ligne par ligne : C4={lsrc.Value(lsrc.DataRows[0], "C")}, C5={lsrc.Value(lsrc.DataRows[1], "C")}");
+    def.LastDataRow = 4;
+    lsrc = LoadedSource.Load(def);
+    Check(lsrc.DataRows.Count == 1 && LoadedSource.DisplayRow(lsrc.DataRows[0]) == 4, "dernière ligne = 4 : une seule ligne lue");
+    // Avec en-têtes en ligne 3 : libellés « lettre · en-tête », lecture par lettre, en-tête ou libellé
+    var def2 = new SourceDefinition { Path = Path.Combine(examples, "paie-2026.xlsx"), Kind = SourceKind.Excel, Sheet = "Salariés", HeaderRow = 3 };
+    var src2 = LoadedSource.Load(def2);
+    var r = src2.DataRows[0];
+    Check(src2.Columns[0] == "A · Matricule" && src2.Value(r, "A") == "1001" && src2.Value(r, "Matricule") == "1001" && src2.Value(r, "A · Matricule") == "1001",
+          "colonne A trouvée par lettre, par en-tête et par libellé");
+    // Fiche complète avec des colonnes données par lettre, à partir de la ligne 4
+    var p = AutoMapper.NewProfile(cat);
+    p.Sources.Add(def2);
+    foreach (var res in p.Resources) res.SourceId = def2.Id;
+    p.Resources[0].Field("e").Mode = MappingMode.Constant; p.Resources[0].Field("e").Value = "paie@exemple.be";
+    p.Resources[1].Field("n.fr").Mode = MappingMode.Constant; p.Resources[1].Field("n.fr").Value = "Exemple SRL";
+    var lpers = p.Resources[2];
+    void L(TargetMapping m, string z, string letter, TransformKind t = TransformKind.None) { var f = m.Field(z); f.Mode = MappingMode.Column; f.Column = letter; f.Transform = t; }
+    lpers.Field("k").Value = "PERS-{A}";
+    L(lpers, "i.ssin", "C"); L(lpers, "ln", "B", TransformKind.FirstWord); L(lpers, "fn", "B", TransformKind.AfterFirstWord);
+    var f10 = cat.Fiches.First(f => f.Title == "281.10");
+    var fiche2 = new FicheMapping { S = f10.S, SourceId = def2.Id };
+    AutoMapper.InitFiche(fiche2, f10, p.Resources, cat);
+    fiche2.Field("k").Value = "F-{A*}";                                    // modèle avec cellule de la ligne en cours
+    L(fiche2, "2060", "I");
+    fiche2.Field("2086").Mode = MappingMode.Cell; fiche2.Field("2086").Value = "J*";  // syntaxe C* : J4, J5…
+    p.Fiches.Add(fiche2);
+    var gen = new Generator(p, cat, new Dictionary<Guid, LoadedSource> { [def2.Id] = src2 }).Generate();
+    foreach (var l in gen.Lines.Where(l => l.Kind == LineKind.Fiche || l.Kind == LineKind.Person)) Console.WriteLine($"    {l.Origin}: {l.Compact}");
+    Check(gen.Lines.Any(l => l.Compact.Contains("\"k\":\"F-1001\"") && l.Compact.Contains("\"2060\":42850")) &&
+          gen.Lines.Any(l => l.Compact.Contains("\"k\":\"PERS-1002\"") && l.Compact.Contains("\"ssin\":\"90051512323\"")),
+          "fiches et bénéficiaires construits ligne par ligne depuis les colonnes A, B, C, I et la cellule J*");
+    Check(gen.Lines.Any(l => l.Compact.Contains("\"k\":\"F-1001\"") && l.Compact.Contains("\"2086\":540")), "J* lu sur la bonne ligne (J4 = 540)");
+    // C* sur une ressource fixe : message clair
+    p.Resources[1].Field("n.fr").Mode = MappingMode.Cell; p.Resources[1].Field("n.fr").Value = "B*";
+    var gen2 = new Generator(p, cat, new Dictionary<Guid, LoadedSource> { [def2.Id] = src2 }).Generate();
+    var debtorLine = gen2.Lines.First(l => l.Kind == LineKind.Organisation);
+    Check(debtorLine.Errors.Any(e => e.Contains("follows the current row")), "B* sur une ressource fixe : " + debtorLine.Errors.First());
+    // C* vers une autre feuille, même numéro de ligne
+    var ctx = new RowContext(src2, src2.DataRows[0], 1);
+    var probe = new Generator(p, cat, new Dictionary<Guid, LoadedSource> { [def2.Id] = src2 });
+    var other = probe.EvaluateRaw(new FieldMapping { Mode = MappingMode.Cell, Value = "Paramètres!B*" }, ctx, out var e1);
+    Check(other == "paie@exemple-srl.be" && e1 is null, "Paramètres!B* sur la ligne 4 → Paramètres!B4 = " + other);
+}
+
+// ===== Codes pays =====
+Console.WriteLine("\n== Codes pays ==");
+{
+    var t = CountryTable.Current;
+    Check(CountryTable.Reference.Count > 200 && t.Mappings.Count > 500, $"liste de référence : {CountryTable.Reference.Count} pays, {t.Mappings.Count} correspondances par défaut");
+    var probes = new[] { ("Belgique", "150"), ("belgie", "150"), ("BE", "150"), ("Pays-Bas", "129"), ("Nederland", "129"), ("NL", "129"), ("Marokko", "354"),
+                         ("MAROC", "354"), ("Allemagne", "103"), ("Deutschland", "103"), ("Royaume-Uni", "112"), ("UK", "112"), ("Luxembourg", "113"), ("150", "150") };
+    var badProbes = probes.Where(p => t.Lookup(p.Item1) != p.Item2).Select(p => $"{p.Item1}→{t.Lookup(p.Item1) ?? "?"}").ToList();
+    Check(badProbes.Count == 0, "recherches : " + (badProbes.Count == 0 ? string.Join(", ", probes.Select(p => $"{p.Item1}→{p.Item2}")) : "ERREURS " + string.Join(", ", badProbes)));
+    // Convertisseur intelligent : valeurs absentes de la table
+    var smart = new[] {
+        ("Belgium", "150"), ("BEL", "150"), ("Kingdom of Belgium", "150"), ("Royaume de Belgique", "150"), ("Belgique (Royaume de)", "150"),
+        ("Bruxelles, Belgique", "150"), ("Belgiun", "150"), ("Nederlnd", "129"), ("Germany", "103"), ("DEU", "103"), ("Morocco", "354"),
+        ("Republic of Poland", "122"), ("Grand-Duché de Luxembourg", "113"), ("Federal Republic of Germany", "103"), ("United States", "402"),
+        ("Côte d'Ivoire", "309"), ("Cote d Ivoire", "309"), ("Ivory Coast", "309"), ("Irlannde", "116"), ("Austria", "105"), ("Australia", "611") };
+    var smartBad = smart.Where(p => t.Lookup(p.Item1) != p.Item2).Select(p => $"{p.Item1}→{t.Lookup(p.Item1) ?? "?"}").ToList();
+    foreach (var p in smart) Console.WriteLine($"    {p.Item1,-28} → {t.Lookup(p.Item1) ?? "?",-4} ({t.Resolve(p.Item1)?.Kind})");
+    Check(smartBad.Count == 0, "convertisseur intelligent : " + (smartBad.Count == 0 ? "tous reconnus" : "à revoir : " + string.Join(", ", smartBad)));
+    Check(t.Lookup("Atlantide") is null && t.Lookup("XYZ") is null && t.Lookup("Bruxelles") is null && t.Lookup("N/A") is null, "valeurs sans pays : non reconnues (pas de faux positif)");
+    Check(t.Resolve("Belgiun")!.IsApproximate && !t.Resolve("Belgium")!.IsApproximate, "faute de frappe signalée comme approximative, nom exact non");
+    var addrL = vm.Catalog!.Resources.First(r => r.Kind == LineKind.Person).Fields.First(f => f.Path == "a.l");
+    var (okNode, _) = ValueConverter.Convert("Pays-Bas", addrL);
+    var (_, unkErr) = ValueConverter.Convert("Atlantide", addrL);
+    Check(okNode?.ToString() == "129" && unkErr!.Contains("Country codes"), $"conversion a.l : Pays-Bas → {okNode} ; Atlantide → {unkErr}");
+    var code2092 = vm.Catalog!.Fiches.First(f => f.Title == "281.10").Fields.First(f => f.Path == "4020[].2092");
+    Check(!ValueConverter.IsCountryField(code2092), "zone 2092 (même format) non traitée comme un pays");
+
+    // Détection depuis la source : un bénéficiaire dont le pays n'est pas reconnu
+    vm.SelectedFormat = vm.Catalog.Fiches.First(f => f.Title == "281.10");
+    var persRes = vm.Resources.First(r => r.Model is ResourceMapping { Scope: ResourceScope.PerRow });
+    var al = persRes.Model.Field("a.l"); var (oldMode, oldVal) = (al.Mode, al.Value);
+    al.Mode = MappingMode.Constant; al.Value = "Atlantide";
+    vm.Countries.IsOpen = true;
+    vm.Countries.DetectCommand.Execute(null); vm.WhenIdle().Wait();
+    var row = vm.Countries.Rows.First();
+    Check(row.Value == "Atlantide" && row.IsMissing, $"détection : « {row.Value} » ajoutée en tête, sans pays ({vm.Countries.Summary})");
+    row.Filter = "pays-b";
+    Check(row.Options.Any(c => c.Code == "129"), "liste filtrable des pays : « pays-b » → " + string.Join(", ", row.Options.Select(c => c.Display)));
+    vm.Countries.TryValue = "Kingdom of the Netherlands";
+    Check(vm.Countries.TryResult.Contains("129"), "zone Try : " + vm.Countries.TryResult);
+    row.Code = "129";
+    Check(CountryTable.Current.Lookup("atlantide") == "129" && !row.IsMissing, "pays choisi : Atlantide → 129 immédiatement pris en compte");
+    vm.Countries.IsOpen = false;
+    Check(CountryTable.Load().Lookup("Atlantide") == "129", "correspondance enregistrée dans countries.json");
+    vm.Countries.Search = "atlant";
+    Check(vm.Countries.Rows.Count == 1, "recherche dans la table");
+    vm.Countries.DeleteCommand.Execute(vm.Countries.Rows[0]);
+    vm.Countries.Search = "";
+    Check(CountryTable.Current.Lookup("Atlantide") is null, "suppression d'une correspondance");
+    // Détection : valeur approximative proposée avec son pays, à confirmer
+    al.Value = "Belgiun";
+    vm.Countries.DetectCommand.Execute(null); vm.WhenIdle().Wait();
+    var sug = vm.Countries.Rows.First();
+    Check(sug.Value == "Belgiun" && sug.Code == "150" && sug.HasNote, $"détection : « Belgiun » proposée avec 150 — {sug.Note}");
+    sug.ConfirmCommand.Execute(null);
+    Check(!sug.HasNote && CountryTable.Current.Resolve("Belgiun")!.Kind == CountryMatchKind.Table, "suggestion confirmée : entre dans la table");
+    vm.Countries.DeleteCommand.Execute(sug);
+    al.Mode = oldMode; al.Value = oldVal;
+}
+
+// ===== Validation de fichiers .jsonl existants =====
+Console.WriteLine("\n== Validation de fichiers ==");
+{
+    var ok = Generator.ValidateFile(Path.Combine(examples, "belcotax-2026-multi-clients.jsonl"), vm.Catalog!);
+    Console.WriteLine($"  multi-clients : {ok.Verdict}");
+    Check(!ok.HasStructuralErrors && ok.FicheCount == 8, "fichier multi-clients valide (3 clients, 8 fiches)");
+    var badFile = Path.Combine(outDir, "erreurs.jsonl");
+    File.WriteAllLines(badFile, new[]
+    {
+        File.ReadLines(Path.Combine(examples, "belcotax-2026-multi-clients.jsonl")).First(),
+        "{\"$s\":\"urn:f:d:2026:10:2\",\"k\":\"X\",\"d\":\"INCONNU\",\"b\":\"CONT-FIDU\",\"c\":\"CONT-FIDU\",\"2060\":-5}",
+        "{pas du json",
+        "{\"$s\":\"urn:f:d:2025:10:2\",\"k\":\"Y\"}"
+    });
+    var ko = Generator.ValidateFile(badFile, vm.Catalog!);
+    foreach (var l in ko.Lines) Console.WriteLine($"  {l.Index}. {string.Join(" | ", l.Errors.Concat(l.Warnings))}");
+    Check(ko.Lines[1].Errors.Any(e => e.Contains("minimum")) && ko.Lines[1].Errors.Any(e => e.Contains("contact")), "montant négatif et bénéficiaire = contact détectés");
+    Check(ko.Lines[2].HasErrors && ko.Lines[3].HasErrors, "JSON cassé et type de fiche inconnu détectés");
+}
+// ===== Préférences : formats d'attestation =====
+Console.WriteLine("\n== Préférences ==");
+{
+    vm.IsPreferencesOpen = true;
+    Check(vm.Formats.Count == vm.Catalog!.Fiches.Count && vm.FormatsSummary.StartsWith("2 of"), $"{vm.Formats.Count} formats listés : {vm.FormatsSummary}");
+    Check(vm.Formats.Where(f => f.IsConfigured).Select(f => f.Title).OrderBy(t => t).SequenceEqual(new[] { "281.10", "281.50" }), "281.10 et 281.50 marqués « configuré »");
+    vm.FormatSearch = "281.10"; vm.Formats.Single().IsVisible = false; vm.FormatSearch = "";
+    vm.IsPreferencesOpen = false;
+    Check(vm.FormatOptions.Select(f => f.Title).SequenceEqual(new[] { "281.50", "281.10" }), "281.10 décoché mais ouvert : reste dans la liste tant qu'il est sélectionné");
+    vm.SelectedFormat = vm.FormatOptions.First(f => f.Title == "281.50");
+    Check(vm.FormatOptions.Select(f => f.Title).SequenceEqual(new[] { "281.50" }), "après changement : seul 281.50 est proposé : " + string.Join(", ", vm.FormatOptions.Select(f => f.Title)) + " / format=" + vm.SelectedFormat?.Title);
+    dlg.ConfirmAnswer = true;
+    vm.ResetFormatCommand.Execute(null);
+    Check(vm.Sources.Count == 0 && vm.SelectedTab == 0, "réinitialiser : configuration 281.50 repartie de zéro");
+    var vm3 = new MainViewModel(dlg); vm3.Start();
+    Check(vm3.FormatsSummary.StartsWith("1 of") && vm3.SelectedFormat?.Title == "281.50", "préférences et dernier format mémorisés : " + vm3.FormatsSummary);
+    Check(vm.AllFormatsChecked == null, "case d'en-tête : état intermédiaire (1 format coché sur 36)");
+    vm.FormatSearch = "281.1";
+    vm.AllFormatsChecked = true;
+    vm.FormatSearch = "";
+    Check(vm.Formats.Where(f => f.IsVisible).All(f => f.Title.StartsWith("281.1") || f.Title == "281.50"), "case d'en-tête avec recherche : seuls les formats affichés sont cochés");
+    vm.AllFormatsChecked = true;
+    Check(vm.Formats.All(f => f.IsVisible) && vm.AllFormatsChecked == true && vm.FormatOptions.Count() == vm.Catalog.Fiches.Count, "case d'en-tête cochée : 36 formats proposés");
+    vm.AllFormatsChecked = false;
+    Check(vm.Formats.All(f => !f.IsVisible) && vm.AllFormatsChecked == false, "case d'en-tête décochée : aucun format");
+}
+// ===== Année de revenus =====
+Console.WriteLine("\n== Année de revenus ==");
+{
+    var y2027 = "/tmp/schemas-2027-test.zip";
+    if (File.Exists(y2027))
+    {
+        Check(vm.YearOptions.SequenceEqual(new[] { 2026 }) && vm.SelectedYear == 2026 && vm.YearText == "2026", "un seul zip : année 2026");
+        vm.YearText = "20";
+        Check(vm.SelectedYear == 2026 && vm.HasYearError, "saisie partielle « 20 » : année inchangée — " + vm.YearError);
+        vm.YearText = "2027";
+        Check(vm.SelectedYear == 2026 && vm.YearError!.Contains("No SPF schemas for income year 2027"), "2027 sans zip : refusé — " + vm.YearError);
+        vm.YearText = "2026";
+        Check(vm.SelectedYear == 2026 && !vm.HasYearError, "2026 retapé : message effacé");
+        vm.LoadSchemas(new[] { zip, y2027 }, quiet: false);
+        Check(vm.YearOptions.SequenceEqual(new[] { 2027, 2026 }) && vm.SelectedYear == 2026, $"deux zips : années {string.Join(", ", vm.YearOptions)}, sélection conservée ({vm.SelectedYear}) — {vm.SchemasLabel}");
+        vm.IsPreferencesOpen = true; vm.CheckAllFormatsCommand.Execute(null); vm.IsPreferencesOpen = false;
+        Check(vm.Formats.Count == 36, "préférences : 36 types (un par numéro de fiche, pas un par année)");
+        vm.SelectedFormat = vm.FormatOptions.First(f => f.Title == "281.10");
+        var before = vm.GenerateAsync().Result!;
+        var srcCount = vm.Sources.Count;
+        Check(before.Lines.Where(l => l.Kind == LineKind.Fiche).All(l => l.Json["$s"]!.ToString() == "urn:f:d:2026:10:2"), "2026 : fiches en urn:f:d:2026:10:2");
+        vm.YearText = "2027"; // saisie dans la zone de texte
+        var after = vm.GenerateAsync().Result!;
+        Check(vm.SelectedFormat?.S == "urn:f:d:2027:10:2" && vm.Sources.Count == srcCount && vm.SelectedFiche!.Model.Fields.Count(f => f.Value.IsUsed) > 5,
+              "passage en 2027 : même configuration (source, mapping), type urn:f:d:2027:10:2");
+        Check(after.Lines.Where(l => l.Kind == LineKind.Fiche).All(l => l.Json["$s"]!.ToString() == "urn:f:d:2027:10:2") && after.FicheCount == before.FicheCount,
+              $"2027 : {after.FicheCount} fiches générées en urn:f:d:2027:10:2");
+        Check(!vm.FormatOptions.Any(f => f.Title == "281.50") && vm.FormatOptions.All(f => f.Year == 2027), "liste Attestation 2027 : sans la 281.50 (absente de ce zip)");
+        // {#year} = année de revenus dans les modèles de clé
+        var keyField = vm.SelectedFiche!.Model.Field("k"); var oldKey = keyField.Value;
+        keyField.Mode = MappingMode.Template; keyField.Value = "F-{#year}-{#row}";
+        Check(vm.GenerateAsync().Result!.Lines.First(l => l.Kind == LineKind.Fiche).Key!.StartsWith("F-2027-"), "{#year} = 2027 dans la clé");
+        keyField.Value = oldKey;
+        // Type absent de l'année choisie
+        vm.SelectedYear = 2026;
+        vm.SelectedFormat = vm.FormatOptions.First(f => f.Title == "281.50");
+        vm.SelectedYear = 2027;
+        Check(vm.SelectedFormat is null && vm.Status.Contains("does not exist"), "281.50 en 2027 : " + vm.Status);
+        vm.SelectedYear = 2026;
+        var vmY = new MainViewModel(dlg); vmY.Start();
+        Check(vmY.YearOptions.Count == 2 && vmY.SelectedYear == 2026, "redémarrage : les deux zips et l'année 2026 sont rechargés");
+        // Nouvelle fiche : la clé par défaut contient l'année
+        var f10 = vm.Catalog!.Fiches.First(f => f.Title == "281.10" && f.Year == 2026);
+        var fm = new FicheMapping { S = f10.S };
+        AutoMapper.InitFiche(fm, f10, vm.Profile.Resources, vm.Catalog);
+        Check(fm.Fields["k"].Value == "F28110-{#year}-{#row}", "clé par défaut d'une nouvelle fiche : " + fm.Fields["k"].Value);
+        vm.LoadSchemas(zip, quiet: false);
+    }
+    else Console.WriteLine("  (zip 2027 de test absent : section ignorée)");
+}
+
+// ===== Découpage de l'export =====
+Console.WriteLine("\n== Découpage de l'export ==");
+{
+    var multi = Generator.ValidateFile(Path.Combine(examples, "belcotax-2026-multi-clients.jsonl"), vm.Catalog!);
+    string Desc(List<(string Suffix, List<GeneratedLine> Lines)> parts) => string.Join(" | ", parts.Select(p => $"{(p.Suffix == "" ? "(un fichier)" : p.Suffix)}: {p.Lines.Count(l => l.Kind != LineKind.Fiche)} res. + {p.Lines.Count(l => l.Kind == LineKind.Fiche)} fiches"));
+    var p0 = multi.Split(false, null);
+    Check(p0.Count == 1 && p0[0].Lines.Count == multi.Lines.Count, "sans option : " + Desc(p0));
+    var p1 = multi.Split(true, null);
+    Check(p1.Count == 2 && p1[0].Lines.All(l => l.Kind != LineKind.Fiche) && p1[1].Lines.All(l => l.Kind == LineKind.Fiche), "ressources séparées : " + Desc(p1));
+    var p2 = multi.Split(false, 3);
+    Check(p2.Count == 3 && p2.Sum(p => p.Lines.Count(l => l.Kind == LineKind.Fiche)) == 8, "3 fiches max : " + Desc(p2));
+    var p3 = multi.Split(true, 3);
+    Check(p3.Count == 4 && p3[0].Suffix == "-1-resources", "séparées + 3 max : " + Desc(p3));
+    // Chaque partie (sans séparation) doit être complète : aucune référence manquante
+    var outBase = Path.Combine(outDir, "envoi.jsonl");
+    var files = multi.Save(outBase, false, 3);
+    Check(files.Count == 3 && files.All(File.Exists) && Path.GetFileName(files[0]) == "envoi-part1.jsonl", "fichiers : " + string.Join(", ", files.Select(Path.GetFileName)));
+    var incomplete = files.Select(f => Generator.ValidateFile(f, vm.Catalog!)).Where(r => r.HasStructuralErrors || r.Lines.Any(l => l.Warnings.Any(w => w.Contains("not in this file")))).Count();
+    Check(incomplete == 0, "chaque partie est valide et complète (débiteur, contact et bénéficiaires présents)");
+    var sep = multi.Save(Path.Combine(outDir, "sep.jsonl"), true, null);
+    Check(sep.Select(Path.GetFileName).SequenceEqual(new[] { "sep-1-resources.jsonl", "sep-2-fiches.jsonl" }), "noms avec séparation : " + string.Join(", ", sep.Select(Path.GetFileName)));
+    Check(!File.ReadAllBytes(files[0]).Take(3).SequenceEqual(new byte[] { 0xEF, 0xBB, 0xBF }), "UTF-8 sans BOM");
+}
+
+// ===== Une personne = un individu =====
+Console.WriteLine("\n== Personne = un seul individu ==");
+{
+    JsonObject P(string fn, string ln) => new() { ["fn"] = new JsonArray(fn.Split('|').Select(x => (JsonNode)JsonValue.Create(x)!).ToArray()), ["ln"] = new JsonArray(ln.Split('|').Select(x => (JsonNode)JsonValue.Create(x)!).ToArray()) };
+    Check(Generator.TwoPeopleWarning(P("Jean & Marie", "Dupont")) != null, "« Jean & Marie » signalé");
+    Check(Generator.TwoPeopleWarning(P("Jan", "Peeters en Janssens")) != null, "« Peeters en Janssens » signalé");
+    Check(Generator.TwoPeopleWarning(P("Luc", "Dubois / Martin")) != null, "« Dubois / Martin » signalé");
+    Check(Generator.TwoPeopleWarning(P("Jean|Marie", "García|López")) is null && Generator.TwoPeopleWarning(P("Anne", "Van den Berg")) is null
+          && Generator.TwoPeopleWarning(P("Jean-Marie", "De Smet")) is null, "noms composés normaux non signalés (Jean Marie García López, Van den Berg, De Smet)");
+    var couple = Path.Combine(outDir, "couple.jsonl");
+    File.WriteAllText(couple, "{\"$s\":\"urn:r:d:p:1\",\"k\":\"P1\",\"fn\":[\"Jean & Marie\"],\"ln\":[\"Dupont\"]}\n");
+    var cr = Generator.ValidateFile(couple, vm.Catalog!);
+    Check(cr.Lines[0].Warnings.Any(w => w.Contains("two people")), "avertissement à la validation : " + cr.Lines[0].Warnings.FirstOrDefault());
+}
+Console.WriteLine("\n== Progression et annulation (traitements en arrière-plan) ==");
+{
+    // Gros CSV : progression régulière, croissante, jusqu'à 100 %
+    var big = Path.Combine(outDir, "big.csv");
+    File.WriteAllLines(big, new[] { "Matricule;Nom;Brut" }.Concat(Enumerable.Range(1, 20000).Select(i => $"{i};Nom {i};{i * 10},50")));
+    var seen = new SyncProgress();
+    var bigSrc = LoadedSource.Load(new SourceDefinition { Path = big, Kind = SourceKind.Csv, HeaderRow = 1 }, new ProgressReporter(seen));
+    Check(bigSrc.DataRows.Count == 20000, "gros CSV lu : 20 000 lignes");
+    Check(seen.Items.Count is > 20 and < 1000 && seen.Items.Zip(seen.Items.Skip(1)).All(x => x.Second.Fraction >= x.First.Fraction - 1e-9)
+          && seen.Items[^1].Fraction > 0.99, $"progression du CSV : {seen.Items.Count} remontées, croissante, finit à {seen.Items[^1].Fraction:P0}");
+
+    // Excel : étapes successives
+    var xl = new SyncProgress();
+    LoadedSource.Load(new SourceDefinition { Path = Path.Combine(examples, "paie-2026.xlsx"), Kind = SourceKind.Excel, Sheet = "Salariés", HeaderRow = 3 }, new ProgressReporter(xl));
+    var steps = xl.Items.Select(i => i.Step).Distinct().ToList();
+    Check(steps.Any(st => st!.StartsWith("Reading sheet")) && steps.Any(st => st!.StartsWith("Reading the cells")) && xl.Items[^1].Fraction > 0.99
+          && xl.Items.Zip(xl.Items.Skip(1)).All(x => x.Second.Fraction >= x.First.Fraction - 1e-9),
+          "progression Excel par étapes : " + string.Join(" → ", steps));
+
+    // Annulation pendant la lecture
+    using (var cts = new CancellationTokenSource())
+    {
+        var stopper = new SyncProgress(p => { if (p.Fraction > 0.3) cts.Cancel(); });
+        var cancelled = false;
+        try { LoadedSource.Load(new SourceDefinition { Path = big, Kind = SourceKind.Csv, HeaderRow = 1 }, new ProgressReporter(stopper, cts.Token)); }
+        catch (OperationCanceledException) { cancelled = true; }
+        Check(cancelled && stopper.Items[^1].Fraction < 0.5, $"lecture annulée vers {stopper.Items[^1].Fraction:P0}");
+    }
+
+    // Génération annulée
+    using (var cts = new CancellationTokenSource())
+    {
+        cts.Cancel();
+        var thrown = false;
+        try { vm.CreateGenerator()!.Generate(new ProgressReporter(null, cts.Token)); } catch (OperationCanceledException) { thrown = true; }
+        Check(thrown, "génération annulée");
+    }
+
+    // Export annulé : aucun fichier partiel ne reste
+    var multi = Generator.ValidateFile(Path.Combine(examples, "belcotax-2026-multi-clients.jsonl"), vm.Catalog!);
+    var target = Path.Combine(outDir, "cancel", "envoi.jsonl");
+    Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+    using (var cts = new CancellationTokenSource())
+    {
+        var stopper = new SyncProgress(p => { if (p.Fraction > 0.5) cts.Cancel(); });
+        var thrown = false;
+        try { multi.Save(target, true, 1, new ProgressReporter(stopper, cts.Token)); } catch (OperationCanceledException) { thrown = true; }
+        Check(thrown && Directory.GetFiles(Path.GetDirectoryName(target)!).Length == 0, "export annulé : aucun fichier partiel laissé");
+    }
+    var full = new SyncProgress();
+    var written = multi.Save(target, true, 1, new ProgressReporter(full));
+    Check(written.Count > 1 && full.Items[^1].Fraction > 0.99 && written.All(File.Exists), $"export complet avec progression : {written.Count} fichiers");
+
+    // Écran : indicateur occupé, pourcentage, bouton Annuler
+    var run = vm.RunBusyAsync<string>("Long job", p => { p.Phase("Working", 0, 1, 100_000); for (var i = 0; ; i++) { Thread.Sleep(1); p.Tick(i * 200); } });
+    Thread.Sleep(300);
+    Check(vm.IsBusy && !vm.IsIdle && vm.BusyTitle == "Long job" && vm.BusyStep == "Working" && vm.BusyPercent > 0 && vm.CancelCommand.CanExecute(null)
+          && !vm.GenerateCommand.CanExecute(null) && !vm.ExportCommand.CanExecute(null),
+          $"occupé : « {vm.BusyTitle} — {vm.BusyStep} » {vm.BusyPercentLabel}, Annuler actif, Generate/Export désactivés");
+    vm.CancelCommand.Execute(null);
+    Check(run.Result is null && !vm.IsBusy && vm.Status.Contains("cancelled") && vm.IsIdle && !vm.CancelCommand.CanExecute(null),
+          $"annulé : « {vm.Status} », écran de nouveau disponible");
+
+    // Traitements à la file : le second attend la fin du premier
+    var order = new List<int>();
+    var t1 = vm.RunBusyAsync<string>("A", _ => { Thread.Sleep(150); lock (order) order.Add(1); return "a"; });
+    var t2 = vm.RunBusyAsync<string>("B", _ => { lock (order) order.Add(2); return "b"; });
+    Task.WaitAll(t1, t2);
+    Check(order.SequenceEqual(new[] { 1, 2 }) && t1.Result == "a" && t2.Result == "b", "deux traitements : exécutés l'un après l'autre");
+}
+Console.WriteLine("\n== Source Excel : la feuille choisie reste sélectionnée au rechargement ==");
+{
+    var sdef = new SourceDefinition { Path = Path.Combine(examples, "paie-2026.xlsx"), Kind = SourceKind.Excel, HeaderRow = 3 };
+    var sv = new SourceViewModel(sdef, dlg);
+    Check(sv.Sheet == sv.Sheets[0], $"nouvelle source : première feuille par défaut ({sv.Sheet})");
+    // Comme la liste déroulante WPF : null quand la liste se vide, premier élément quand elle se remplit
+    sv.Sheets.CollectionChanged += (_, ev) =>
+    {
+        if (ev.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Reset) sv.Sheet = null;
+        else if (ev.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Add && sv.Sheets.Count == 1) sv.Sheet = sv.Sheets[0];
+    };
+    var other = sv.Sheets.First(x => x != sv.Sheets[0]);
+    sv.Sheet = other;
+    Check(sv.Sheet == other && sdef.Sheet == other, $"feuille « {other} » choisie");
+    sv.Reload();
+    Check(sv.Sheet == other && sdef.Sheet == other && sv.Sheets.Count >= 2, $"Reload : « {sv.Sheet} » toujours sélectionnée");
+    sv.HeaderRow = 1;
+    Check(sv.Sheet == other, "changement de ligne d'en-têtes : feuille conservée");
+}
+Console.WriteLine("\n== Fenêtre : taille et position retenues ==");
+{
+    vm.SaveWindow(new WindowBounds(120, 80, 1280, 760, true));
+    var reopened = new MainViewModel(dlg);
+    Check(reopened.SavedWindow == new WindowBounds(120, 80, 1280, 760, true), $"rouverte avec {reopened.SavedWindow}");
+}
+Console.WriteLine("\nTous les tests sont passés.");
+
+static void Check(bool ok, string what) { Console.WriteLine((ok ? "  ✓ " : "  ✗ ÉCHEC : ") + what); if (!ok) Environment.Exit(1); }
+
+class FakeDialogs : IDialogService
+{
+    public string? NextOpen, NextSave, LastInfo; public bool ConfirmAnswer = true;
+    public string? OpenFile(string t, string f) { var r = NextOpen; NextOpen = null; return r; }
+    public string? SaveFile(string t, string f, string d) => NextSave;
+    public void Error(string m) => Console.WriteLine("[ERREUR] " + m);
+    public void Info(string m) => LastInfo = m;
+    public bool Confirm(string m) { Console.WriteLine($"[CONFIRM → {ConfirmAnswer}] {m.Split('\n')[0]}"); return ConfirmAnswer; }
+    public void CopyToClipboard(string t) { }
+}
+
+class SyncProgress : IProgress<WorkProgress>
+{
+    private readonly Action<WorkProgress>? _on;
+    public List<WorkProgress> Items { get; } = new();
+    public SyncProgress(Action<WorkProgress>? on = null) => _on = on;
+    public void Report(WorkProgress value) { Items.Add(value); _on?.Invoke(value); }
+}

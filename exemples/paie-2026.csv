@@ -1,0 +1,5 @@
+Matricule;Nom;Prénom;NISS;Rue;N°;Boîte;CP;Localité;Pays;Date entrée;Brut;Transport public;ATN voiture;Cotisation spéciale;Frontalier
+1001;Martin;Marie;85.07.30-033.28;Boulevard du Roi Albert II;33;70;1030;Schaerbeek;Belgique;;42.850,00;540,00;1.980,00;181,20;Non
+1002;Dubois;Luc;90.05.15-123.23;Rue Haute;12;;1000;Bruxelles;BE;01/03/2026;31.200,50;0;;120,00;non
+1003;Peeters;Anne;85.07.30-033.99;Kerkstraat;5;;2000;Antwerpen;Belgique;15/09/2026;abc;120,00;;60,00;Oui
+;;;;;;;;;;;;;;;

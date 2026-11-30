@@ -1,0 +1,19 @@
+{"$s":"urn:r:d:c:1","k":"CONT-FIDU","fn":["Claire"],"ln":["Lemaire"],"e":"belcotax@fiduciaire-exemple.be","p":{"l":"+3221234567","m":"+32470123456"},"l":"fr"}
+{"$s":"urn:r:d:o:1","k":"CLI-BOULANGERIE","i":{"cbein":"0451236773"},"n":{"fr":"Boulangerie du Parc SRL"},"a":{"s":"Rue du Parc","n":"12","p":"1060","c":"Saint-Gilles","l":"150"}}
+{"$s":"urn:r:d:o:1","k":"CLI-STUDIO","i":{"cbein":"0678901218"},"n":{"fr":"Studio Lumière SRL"},"a":{"s":"Avenue Louise","n":"231","p":"1050","c":"Ixelles","l":"150","b":"4"}}
+{"$s":"urn:r:d:o:1","k":"CLI-CABINET","i":{"cbein":"0734512011"},"n":{"fr":"Cabinet Médical Horizon SC"},"a":{"s":"Chaussée de Wavre","n":"88","p":"1040","c":"Etterbeek","l":"150"}}
+{"$s":"urn:r:d:p:1","k":"PERS-MARTIN-M","i":{"ssin":"85073003328"},"fn":["Marie"],"ln":["Martin"],"bd":"1985-07-30","a":{"s":"Rue Haute","n":"45","p":"1000","c":"Bruxelles","l":"150"}}
+{"$s":"urn:r:d:p:1","k":"PERS-DUBOIS-L","i":{"ssin":"90051512391"},"fn":["Luc"],"ln":["Dubois"],"bd":"1990-05-15","a":{"s":"Kerkstraat","n":"5","p":"1080","c":"Molenbeek-Saint-Jean","l":"150","b":"2"}}
+{"$s":"urn:r:d:p:1","k":"PERS-JANSSENS-S","i":{"ssin":"03021208846"},"fn":["Sarah"],"ln":["Janssens"],"bd":"2003-02-12","a":{"s":"Rue de la Station","n":"7","p":"1180","c":"Uccle","l":"150"}}
+{"$s":"urn:r:d:p:1","k":"PERS-RENARD-T","i":{"ssin":"78032104514"},"fn":["Thomas"],"ln":["Renard"],"bd":"1978-03-21","a":{"s":"Avenue des Arts","n":"19","p":"1000","c":"Bruxelles","l":"150"}}
+{"$s":"urn:r:d:p:1","k":"PERS-COLIN-E","i":{"ssin":"88110421043"},"fn":["Emma"],"ln":["Colin"],"bd":"1988-11-04","a":{"s":"Rue Royale","n":"150","p":"1000","c":"Bruxelles","l":"150","b":"3"}}
+{"$s":"urn:r:d:p:1","k":"PERS-PEETERS-J","i":{"ssin":"75091806761"},"fn":["Jan"],"ln":["Peeters"],"bd":"1975-09-18","a":{"s":"Grote Markt","n":"3","p":"2000","c":"Antwerpen","l":"150"}}
+{"$s":"urn:r:d:o:1","k":"ORG-AVOCATS","i":{"cbein":"0812345603"},"n":{"fr":"Cabinet d'avocats Exemple SRL"},"a":{"s":"Rue de la Régence","n":"58","p":"1000","c":"Bruxelles","l":"150"}}
+{"$s":"urn:f:d:2026:10:2","k":"F281.10-BOUL-0001","d":"CLI-BOULANGERIE","b":"PERS-MARTIN-M","c":"CONT-FIDU","2060":34250.0,"2086":468.0,"2075":148.32}
+{"$s":"urn:f:d:2026:10:2","k":"F281.10-BOUL-0002","d":"CLI-BOULANGERIE","b":"PERS-JANSSENS-S","c":"CONT-FIDU","2055":"2026-03-01","2060":19840.5,"2088":312.0}
+{"$s":"urn:f:d:2026:20:2","k":"F281.20-STUD-0001","d":"CLI-STUDIO","b":"PERS-RENARD-T","c":"CONT-FIDU","2060":60000.0,"2184":4380.0,"2099":["F","J"]}
+{"$s":"urn:f:d:2026:10:2","k":"F281.10-STUD-0001","d":"CLI-STUDIO","b":"PERS-DUBOIS-L","c":"CONT-FIDU","2060":41200.0,"2086":540.0,"2184":1980.0,"2099":["F"],"2075":181.2}
+{"$s":"urn:f:d:2026:50:2","k":"F281.50-STUD-0001","d":"CLI-STUDIO","b":"PERS-COLIN-E","c":"CONT-FIDU","2061":8500.0,"2063":120.0,"2107":"Graphiste indépendante"}
+{"$s":"urn:f:d:2026:50:2","k":"F281.50-CAB-0001","d":"CLI-CABINET","b":"ORG-AVOCATS","c":"CONT-FIDU","2061":3200.0,"2107":"Avocats"}
+{"$s":"urn:f:d:2026:50:2","k":"F281.50-CAB-0002","d":"CLI-CABINET","b":"PERS-COLIN-E","c":"CONT-FIDU","2061":1750.0,"2107":"Graphiste indépendante"}
+{"$s":"urn:f:d:2026:10:2","k":"F281.10-CAB-0001","d":"CLI-CABINET","b":"PERS-PEETERS-J","c":"CONT-FIDU","2060":38900.0,"2086":276.0,"2075":160.44}

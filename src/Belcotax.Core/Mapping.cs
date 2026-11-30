@@ -1,0 +1,1602 @@
+// Profil de mapping, conversions de valeurs, suggestions automatiques et génération du JSON Lines
+using System.Globalization;
+using System.Text.Encodings.Web;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Text;
+
+namespace Belcotax.Core;
+
+// ===================== Profile =====================
+
+public enum MappingMode
+{
+    /// <summary>Zone non utilisée.</summary>
+    None,
+    /// <summary>Colonne de la source (une valeur par ligne).</summary>
+    Column,
+    /// <summary>Valeur fixe saisie dans l'interface.</summary>
+    Constant,
+    /// <summary>Cellule fixe d'Excel/CSV, ex. "B4" ou "Paramètres!C2".</summary>
+    Cell,
+    /// <summary>Modèle avec colonnes : "{Nom} {Prénom}", "F-{Matricule}", "{#ligne}".</summary>
+    Template,
+    /// <summary>Référence vers une ressource (débiteur, bénéficiaire, contact…).</summary>
+    Resource
+}
+
+public enum TransformKind
+{
+    None,
+    Upper,
+    Lower,
+    DigitsOnly,
+    FirstWord,
+    AfterFirstWord,
+    LastWord,
+    BeforeLastWord
+}
+
+public enum ResourceScope
+{
+    /// <summary>Une seule ressource pour tout l'envoi (ex. l'employeur, le contact).</summary>
+    Fixed,
+    /// <summary>Une ressource par ligne de la source (ex. chaque salarié), dédoublonnée par clé.</summary>
+    PerRow
+}
+
+public sealed class FieldMapping
+{
+    public MappingMode Mode { get; set; }
+    public string? Column { get; set; }
+    /// <summary>Constante, adresse de cellule ou modèle selon le mode.</summary>
+    public string? Value { get; set; }
+    public Guid? ResourceId { get; set; }
+    public TransformKind Transform { get; set; }
+    /// <summary>Correspondances "Oui=1; Non=0" appliquées après la transformation.</summary>
+    public string? ValueMap { get; set; }
+    /// <summary>Format de date de la source si la détection automatique ne suffit pas (ex. "dd/MM/yy").</summary>
+    public string? DateFormat { get; set; }
+
+    [JsonIgnore] public bool IsUsed => Mode != MappingMode.None;
+}
+
+public abstract class TargetMapping
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Name { get; set; } = "";
+    /// <summary>Valeur de "$s" (sans langue).</summary>
+    public string S { get; set; } = "";
+    public Guid? SourceId { get; set; }
+    /// <summary>Clé = chemin de la zone ("2060", "a.s"…).</summary>
+    public Dictionary<string, FieldMapping> Fields { get; set; } = new();
+
+    public FieldMapping Field(string path)
+    {
+        if (!Fields.TryGetValue(path, out var f)) Fields[path] = f = new FieldMapping();
+        return f;
+    }
+}
+
+public sealed class ResourceMapping : TargetMapping
+{
+    public ResourceScope Scope { get; set; } = ResourceScope.Fixed;
+
+    /// <summary>
+    /// Ressource partagée : sa définition (titre, zones) vient de la bibliothèque commune et sert à tous les types de fiche
+    /// qui l'utilisent. Chaque configuration garde seulement sa propre source (SourceId).
+    /// </summary>
+    public bool Shared { get; set; }
+}
+
+/// <summary>
+/// Bibliothèque des ressources partagées (contact, débiteur…) : %AppData%\BelcotaxStudio\shared-resources.json.
+/// Une ressource garde le même identifiant dans toutes les configurations : les fiches qui y font référence restent liées.
+/// </summary>
+public sealed class SharedResources
+{
+    public string Path { get; }
+    public List<ResourceMapping> Items { get; private set; } = new();
+
+    public SharedResources(string path) => Path = path;
+
+    public static SharedResources Load(string path)
+    {
+        var lib = new SharedResources(path);
+        try
+        {
+            if (File.Exists(path))
+                lib.Items = JsonSerializer.Deserialize<List<ResourceMapping>>(File.ReadAllText(path), Profile.JsonOptions) ?? new();
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { /* bibliothèque illisible : vide */ }
+        return lib;
+    }
+
+    public void Save()
+    {
+        Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path)!);
+        File.WriteAllText(Path, JsonSerializer.Serialize(Items, Profile.JsonOptions));
+    }
+
+    public ResourceMapping? Find(Guid id) => Items.FirstOrDefault(i => i.Id == id);
+
+    /// <summary>Enregistre (ou met à jour) la définition commune d'une ressource : sans la source propre à la configuration.</summary>
+    public void Put(ResourceMapping rm)
+    {
+        var copy = Clone(rm);
+        copy.SourceId = null;
+        copy.Shared = true;
+        foreach (var k in copy.Fields.Where(f => !f.Value.IsUsed).Select(f => f.Key).ToList()) copy.Fields.Remove(k);
+        var at = Items.FindIndex(i => i.Id == rm.Id);
+        if (at >= 0) Items[at] = copy; else Items.Add(copy);
+    }
+
+    public bool Remove(Guid id) => Items.RemoveAll(i => i.Id == id) > 0;
+
+    /// <summary>Copie de travail pour une configuration, branchée sur sa source.</summary>
+    public ResourceMapping? CreateLocal(Guid id, Guid? sourceId)
+    {
+        if (Find(id) is not { } item) return null;
+        var local = Clone(item);
+        local.Shared = true;
+        local.SourceId = sourceId;
+        return local;
+    }
+
+    /// <summary>
+    /// À l'ouverture d'une configuration : chaque ressource partagée reprend la définition commune (modifiée ailleurs)
+    /// en gardant sa source. Une ressource retirée de la bibliothèque devient propre à cette configuration.
+    /// </summary>
+    public void Sync(Profile profile)
+    {
+        for (var i = 0; i < profile.Resources.Count; i++)
+        {
+            var r = profile.Resources[i];
+            if (!r.Shared) continue;
+            if (CreateLocal(r.Id, r.SourceId) is { } fresh) profile.Resources[i] = fresh;
+            else r.Shared = false;
+        }
+    }
+
+    /// <summary>Ressources partagées d'une configuration → bibliothèque (enregistrement automatique).</summary>
+    public void Update(Profile profile)
+    {
+        foreach (var r in profile.Resources.Where(r => r.Shared)) Put(r);
+    }
+
+    private static ResourceMapping Clone(ResourceMapping rm) =>
+        JsonSerializer.Deserialize<ResourceMapping>(JsonSerializer.Serialize(rm, Profile.JsonOptions), Profile.JsonOptions)!;
+}
+
+public sealed class FicheMapping : TargetMapping
+{
+    /// <summary>Ignore les lignes dont cette colonne est vide (ex. le matricule). Vide = toutes les lignes non vides.</summary>
+    public string? RequiredColumn { get; set; }
+    public bool Enabled { get; set; } = true;
+}
+
+/// <summary>Configuration complète, enregistrée en .json.</summary>
+public sealed class Profile
+{
+    public int Version { get; set; } = 1;
+    public string Name { get; set; } = "New configuration";
+    public string? SchemasPath { get; set; }
+    public string Lang { get; set; } = "fr";
+    public List<SourceDefinition> Sources { get; set; } = new();
+    public List<ResourceMapping> Resources { get; set; } = new();
+    public List<FicheMapping> Fiches { get; set; } = new();
+
+    public static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        WriteIndented = true,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        Converters = { new JsonStringEnumConverter() }
+    };
+
+    public void Save(string path)
+    {
+        // On n'enregistre pas les zones « non utilisées » (sur une copie : l'interface garde ses objets)
+        var copy = JsonSerializer.Deserialize<Profile>(JsonSerializer.Serialize(this, JsonOptions), JsonOptions)!;
+        foreach (var m in copy.Resources.Cast<TargetMapping>().Concat(copy.Fiches))
+            foreach (var k in m.Fields.Where(f => !f.Value.IsUsed).Select(f => f.Key).ToList())
+                m.Fields.Remove(k);
+        File.WriteAllText(path, JsonSerializer.Serialize(copy, JsonOptions));
+    }
+
+    public static Profile Load(string path) =>
+        JsonSerializer.Deserialize<Profile>(File.ReadAllText(path), JsonOptions)
+        ?? throw new InvalidDataException("Unreadable configuration");
+}
+
+// ===================== ValueConverter =====================
+
+/// <summary>
+/// Convertit une valeur texte de la source vers le type attendu par la zone :
+/// montants "1.234,56 €", dates "31/12/2026" ou numéro de série Excel, codes à choix, NISS avec masque, téléphones…
+/// </summary>
+public static class ValueConverter
+{
+    private static readonly string[] DateFormats =
+    {
+        "yyyy-MM-dd", "dd/MM/yyyy", "d/M/yyyy", "dd-MM-yyyy", "d-M-yyyy", "dd.MM.yyyy", "d.M.yyyy",
+        "yyyyMMdd", "yyyy/MM/dd", "dd/MM/yy", "d/M/yy", "yyyy-MM-ddTHH:mm:ss", "yyyy-MM-dd HH:mm:ss",
+        "dd/MM/yyyy HH:mm:ss", "dd/MM/yyyy HH:mm", "d/M/yyyy H:mm"
+    };
+
+    public static string ApplyTransform(string value, TransformKind t)
+    {
+        var words = value.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return t switch
+        {
+            TransformKind.Upper => value.ToUpper(CultureInfo.CurrentCulture),
+            TransformKind.Lower => value.ToLower(CultureInfo.CurrentCulture),
+            TransformKind.DigitsOnly => new string(value.Where(char.IsDigit).ToArray()),
+            TransformKind.FirstWord => words.FirstOrDefault() ?? "",
+            TransformKind.AfterFirstWord => string.Join(' ', words.Skip(1)),
+            TransformKind.LastWord => words.LastOrDefault() ?? "",
+            TransformKind.BeforeLastWord => string.Join(' ', words.SkipLast(1)),
+            _ => value
+        };
+    }
+
+    /// <summary>"Oui=1; Non=0; *=0" (le joker * s'applique à toute autre valeur).</summary>
+    public static Dictionary<string, string> ParseValueMap(string? text)
+    {
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(text)) return map;
+        foreach (var part in text.Split(new[] { ';', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var eq = part.IndexOf('=');
+            if (eq > 0) map[part[..eq].Trim()] = part[(eq + 1)..].Trim();
+        }
+        return map;
+    }
+
+    public static string ApplyValueMap(string value, Dictionary<string, string> map) =>
+        map.Count == 0 ? value
+        : map.TryGetValue(value.Trim(), out var v) ? v
+        : map.TryGetValue("*", out var star) ? star
+        : value;
+
+    /// <summary>Résultat : un nœud JSON prêt à écrire, ou un message d'erreur.</summary>
+    public static (JsonNode? Node, string? Error) Convert(string raw, TargetField f, string? dateFormat = null, Dictionary<string, string>? valueMap = null)
+    {
+        var v = raw.Trim();
+        if (v.Length == 0) return (null, null);
+
+        if (f.Type == "array")
+        {
+            var parts = f.Path is "fn" or "ln"
+                ? new[] { v } // prénoms/noms : une seule valeur sauf séparateur explicite
+                : v.Split(new[] { ',', ';', '|' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (f.Path is "fn" or "ln" && v.Contains('|')) parts = v.Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+            var arr = new JsonArray();
+            foreach (var p in parts)
+            {
+                var item = valueMap is null ? p : ApplyValueMap(p, valueMap);
+                if (f.Choices.Count > 0)
+                {
+                    var c = MatchChoice(item, f.Choices);
+                    if (c is null) return (null, $"\"{p}\" is not an allowed code ({ChoiceList(f)})");
+                    item = c;
+                }
+                if (f.ItemType is "number" or "integer")
+                {
+                    if (ParseNumber(item) is not decimal d) return (null, $"\"{p}\" is not a number");
+                    arr.Add(JsonValue.Create(d));
+                }
+                else arr.Add(JsonValue.Create(item));
+            }
+            return (arr, null);
+        }
+
+        if (valueMap != null) v = ApplyValueMap(v, valueMap);
+
+        if (f.Choices.Count > 0 && f.Type == "string")
+        {
+            var c = MatchChoice(v, f.Choices);
+            return c is null ? (null, $"\"{raw}\" is not an allowed code ({ChoiceList(f)})") : (JsonValue.Create(c), null);
+        }
+
+        switch (f.Type)
+        {
+            case "number":
+            case "integer":
+            {
+                var percent = v.Contains('%');
+                if (ParseNumber(v) is not decimal d) return (null, $"\"{raw}\" is not a number");
+                if (percent && f.Unit == "percent") d /= 100m;
+                if (f.MultipleOf is double m && m > 0)
+                {
+                    // Arrondi des imprécisions Excel (1234.5600000001) — pas des vraies décimales en trop
+                    var step = (decimal)m;
+                    var rounded = Math.Round(d / step) * step;
+                    if (Math.Abs(rounded - d) < 0.000001m) d = rounded;
+                }
+                if (f.Type == "integer" && d != Math.Floor(d)) return (null, $"\"{raw}\" must be a whole number");
+                return (JsonValue.Create(d), null);
+            }
+            case "boolean":
+                return v.ToLowerInvariant() switch
+                {
+                    "1" or "oui" or "true" or "vrai" or "ja" or "x" => (JsonValue.Create(true), null),
+                    "0" or "non" or "false" or "faux" or "nee" => (JsonValue.Create(false), null),
+                    _ => (null, $"\"{raw}\" is not yes/no")
+                };
+        }
+
+        if (f.Format == "date")
+        {
+            var d = ParseDate(v, dateFormat);
+            return d is null ? (null, $"\"{raw}\" is not a recognised date (e.g. 31/12/2026)") : (JsonValue.Create(d), null);
+        }
+
+        // Textes avec masque (NISS 00.00.00-000.00, BCE 0000.000.000) : on garde les chiffres
+        if (f.Mask != null || f.Code is "ssin" or "cbein")
+        {
+            v = new string(v.Where(char.IsLetterOrDigit).ToArray());
+            if (f.Code == "cbein" && v.Length == 9 && v.All(char.IsDigit)) v = "0" + v;
+            if (f.Code == "cbein" && v.StartsWith("BE", StringComparison.OrdinalIgnoreCase)) v = v[2..];
+        }
+        // Téléphones attendus au format international +32…
+        else if (f.Pattern?.StartsWith("^\\+[0-9]") == true)
+        {
+            v = Regex.Replace(v, @"[\s./()-]", "");
+            if (v.StartsWith("00")) v = "+" + v[2..];
+            else if (v.StartsWith('0')) v = "+32" + v[1..];
+        }
+        // Pays : code INS à 3 chiffres, via la table « Country codes »
+        else if (IsCountryField(f))
+        {
+            var ins = CountryTable.Current.Lookup(v);
+            if (ins is null) return (null, $"unknown country \"{raw}\": add it in 🌍 Country codes");
+            v = ins;
+        }
+
+        if (f.MaxLength is int max && v.Length > max)
+            return (null, $"Text too long ({v.Length} characters, maximum {max})");
+        return (JsonValue.Create(v), null);
+    }
+
+    public static decimal? ParseNumber(string s)
+    {
+        var v = Regex.Replace(s, @"[\s  €%]|EUR", "", RegexOptions.IgnoreCase);
+        if (v.Length == 0) return null;
+        var neg = v.StartsWith('(') && v.EndsWith(')');
+        if (neg) v = v[1..^1];
+        int lastDot = v.LastIndexOf('.'), lastComma = v.LastIndexOf(',');
+        if (lastDot >= 0 && lastComma >= 0)
+            v = lastComma > lastDot ? v.Replace(".", "").Replace(',', '.') : v.Replace(",", "");
+        else if (lastComma >= 0)
+            v = v.Count(c => c == ',') > 1 ? v.Replace(",", "") : v.Replace(',', '.');
+        if (!decimal.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var d)) return null;
+        return neg ? -d : d;
+    }
+
+    public static string? ParseDate(string v, string? format)
+    {
+        if (format is { Length: > 0 } &&
+            DateTime.TryParseExact(v, format, CultureInfo.InvariantCulture, DateTimeStyles.None, out var custom))
+            return custom.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        if (DateTime.TryParseExact(v, DateFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var d))
+            return d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        // Numéro de série Excel (cellule non formatée en date)
+        if (double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var serial) && serial is > 1 and < 2958466)
+            return new DateTime(1899, 12, 30).AddDays(Math.Floor(serial)).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        return null;
+    }
+
+    private static string? MatchChoice(string v, IReadOnlyList<Choice> choices)
+    {
+        var exact = choices.FirstOrDefault(c => c.Value == v);
+        if (exact != null) return exact.Value;
+        var byTitle = choices.Where(c => Normalize(c.Title) == Normalize(v)).ToList();
+        if (byTitle.Count == 1) return byTitle[0].Value;
+        // "1" pour "01", "1.0" depuis Excel
+        if (ParseNumber(v) is decimal n)
+        {
+            var num = choices.Where(c => decimal.TryParse(c.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var cv) && cv == n).ToList();
+            if (num.Count == 1) return num[0].Value;
+        }
+        // oui / non vers les codes 1 / 0 quand c'est le sens du choix
+        var norm = Normalize(v);
+        if (norm is "oui" or "ja" or "yes" or "x" or "vrai" && choices.Any(c => c.Value == "1") && choices.Any(c => c.Value == "0")) return "1";
+        if (norm is "non" or "nee" or "no" or "faux" && choices.Any(c => c.Value == "0")) return "0";
+        return null;
+    }
+
+    private static string ChoiceList(TargetField f) =>
+        string.Join(", ", f.Choices.Take(6).Select(c => c.Value)) + (f.Choices.Count > 6 ? ", …" : "");
+
+    public static string Normalize(string s)
+    {
+        var d = s.Trim().ToLowerInvariant().Normalize(NormalizationForm.FormD);
+        var sb = new StringBuilder();
+        foreach (var ch in d)
+            if (CharUnicodeInfo.GetUnicodeCategory(ch) != UnicodeCategory.NonSpacingMark) sb.Append(ch);
+        return Regex.Replace(sb.ToString(), @"[^a-z0-9]+", " ").Trim();
+    }
+
+    /// <summary>Zone qui attend un code pays INS à 3 chiffres (pays de l'adresse, nationalité…).</summary>
+    public static bool IsCountryField(TargetField f)
+    {
+        if (f.Pattern != "^[0-9]{3}$") return false;
+        if (f.Path.EndsWith(".l")) return true;
+        var t = Normalize(f.Title + " " + f.Description);
+        return t.Contains("pays") || t.Contains("land") || t.Contains("country") || t.Contains("nationalit");
+    }
+}
+
+// ===================== AutoMapper =====================
+
+/// <summary>Propose des correspondances colonne → zone d'après les en-têtes (FR / NL / EN).</summary>
+public static class AutoMapper
+{
+    private static readonly Dictionary<string, string[]> Synonyms = new()
+    {
+        ["fn"] = new[] { "prenom", "prenoms", "first name", "firstname", "voornaam", "voornamen", "vorname" },
+        ["ln"] = new[] { "nom", "nom de famille", "last name", "lastname", "achternaam", "familienaam", "naam", "nachname" },
+        ["i.ssin"] = new[] { "niss", "inss", "ssin", "numero national", "n national", "registre national", "rijksregisternummer", "rijksregister", "insz", "numero de registre national" },
+        ["i.cbein"] = new[] { "bce", "kbo", "cbe", "numero d entreprise", "n entreprise", "ondernemingsnummer", "tva", "btw", "vat", "numero tva" },
+        ["i.tin"] = new[] { "tin", "nif", "numero fiscal etranger" },
+        ["e"] = new[] { "email", "e mail", "mail", "courriel", "adresse email" },
+        ["p.m"] = new[] { "gsm", "mobile", "portable", "telephone mobile" },
+        ["p.l"] = new[] { "telephone", "tel", "telefoon", "phone" },
+        ["bd"] = new[] { "date de naissance", "naissance", "geboortedatum", "birth date", "date naissance" },
+        ["bp"] = new[] { "lieu de naissance", "geboorteplaats", "birth place" },
+        ["a.s"] = new[] { "rue", "adresse", "straat", "street", "adres" },
+        ["a.n"] = new[] { "numero", "n", "no", "huisnummer", "nr", "number" },
+        ["a.b"] = new[] { "boite", "bte", "bus", "box" },
+        ["a.p"] = new[] { "code postal", "cp", "postcode", "zip", "postal code" },
+        ["a.c"] = new[] { "ville", "localite", "commune", "gemeente", "city", "woonplaats", "stad" },
+        ["a.l"] = new[] { "pays", "land", "country", "code pays" },
+        ["n.fr"] = new[] { "raison sociale", "denomination", "nom entreprise", "societe", "entreprise", "nom de la societe" },
+        ["n.nl"] = new[] { "benaming", "bedrijfsnaam", "naam onderneming" },
+        ["f"] = new[] { "forme juridique", "rechtsvorm" },
+        ["l"] = new[] { "langue", "taal", "language" }
+    };
+
+    /// <summary>Retourne (chemin de zone → colonne) pour les zones encore non utilisées.</summary>
+    public static Dictionary<string, string> Suggest(TargetSchema target, IReadOnlyList<string> columns, TargetMapping mapping)
+    {
+        var result = new Dictionary<string, string>();
+        // On compare les en-têtes seuls (« C · Prénom » → « Prénom »)
+        var normCols = columns.Select(c => (Col: c, N: ValueConverter.Normalize(LoadedSource.HeaderOf(c)))).ToList();
+        var taken = new HashSet<string>(mapping.Fields.Values.Where(f => f.Mode == MappingMode.Column && f.Column != null).Select(f => f.Column!));
+
+        foreach (var f in target.Fields.Where(f => !f.ReadOnly && !f.IsReference && !f.IsKey))
+        {
+            if (mapping.Fields.TryGetValue(f.Path, out var existing) && existing.IsUsed) continue;
+            string? match = null;
+
+            // 1. L'en-tête contient le code de zone : "2060", "2060 Rémunérations", "f10_2060"
+            if (char.IsDigit(f.Code[0]))
+                match = normCols.FirstOrDefault(c => !taken.Contains(c.Col) &&
+                    System.Text.RegularExpressions.Regex.IsMatch(c.N, $@"(^|\D){f.Code}(\D|$)")).Col;
+
+            // 2. Synonymes connus pour les ressources
+            if (match is null && Synonyms.TryGetValue(f.Path, out var syn))
+                match = normCols.FirstOrDefault(c => !taken.Contains(c.Col) && syn.Contains(c.N)).Col;
+
+            // 3. Libellé identique (ex. colonne « Rémunérations »), seulement s'il n'est pas générique
+            if (match is null && f.Title.Length > 6 && !f.Title.StartsWith("Montant", StringComparison.OrdinalIgnoreCase) && !f.Title.StartsWith("Total", StringComparison.OrdinalIgnoreCase))
+            {
+                var nt = ValueConverter.Normalize(f.Title);
+                var sameTitle = target.Fields.Count(x => ValueConverter.Normalize(x.Title) == nt);
+                if (sameTitle == 1) match = normCols.FirstOrDefault(c => !taken.Contains(c.Col) && c.N == nt).Col;
+            }
+
+            if (match != null) { result[f.Path] = match; taken.Add(match); }
+        }
+        return result;
+    }
+
+    public static int Apply(TargetSchema target, IReadOnlyList<string> columns, TargetMapping mapping)
+    {
+        var s = Suggest(target, columns, mapping);
+        foreach (var (path, col) in s)
+        {
+            var f = mapping.Field(path);
+            f.Mode = MappingMode.Column;
+            f.Column = col;
+        }
+        return s.Count;
+    }
+
+    /// <summary>Fiche neuve : clé, débiteur, bénéficiaire et contact reliés aux ressources existantes.</summary>
+    public static void InitFiche(FicheMapping fiche, TargetSchema target, IReadOnlyList<ResourceMapping> resources, SchemaCatalog catalog)
+    {
+        foreach (var f in target.Fields)
+        {
+            var fm = fiche.Field(f.Path);
+            if (fm.IsUsed) continue;
+            if (f.IsKey)
+            {
+                fm.Mode = MappingMode.Template;
+                fm.Value = $"F{target.Title.Replace(".", "")}-{{#year}}-{{#row}}"; // l'année : une même clé ne peut pas changer d'année chez le SPF
+            }
+            else if (f.ZoneType == "contact")
+                Link(fm, resources.FirstOrDefault(r => Kind(r, catalog) == LineKind.Contact));
+            // Débiteur et bénéficiaire reliés même quand ils sont facultatifs (ex. b de la 281.10)
+            else if (f.ZoneType == "entity" && (f.Required || f.Role is "debtor" or "beneficiary"))
+            {
+                var wantPerson = f.Role != "debtor" && f.Entities.Contains("person");
+                var candidates = resources.Where(r => Matches(r, f, catalog)).ToList();
+                var pick = f.Role == "debtor"
+                    ? candidates.FirstOrDefault(r => r.Scope == ResourceScope.Fixed)
+                    : candidates.FirstOrDefault(r => r.Scope == ResourceScope.PerRow && (!wantPerson || Kind(r, catalog) == LineKind.Person));
+                Link(fm, pick ?? candidates.FirstOrDefault());
+            }
+        }
+    }
+
+    public static bool Matches(ResourceMapping r, TargetField f, SchemaCatalog catalog)
+    {
+        var k = Kind(r, catalog);
+        if (f.ZoneType == "contact") return k == LineKind.Contact;
+        if (f.Entities.Count == 0) return k is LineKind.Person or LineKind.Organisation;
+        return (k == LineKind.Person && f.Entities.Contains("person")) || (k == LineKind.Organisation && f.Entities.Contains("organisation"));
+    }
+
+    private static LineKind Kind(ResourceMapping r, SchemaCatalog c) => c.Find(r.S)?.Kind ?? LineKind.Unknown;
+
+    private static void Link(FieldMapping fm, ResourceMapping? r)
+    {
+        if (r is null) return;
+        fm.Mode = MappingMode.Resource;
+        fm.ResourceId = r.Id;
+    }
+
+    /// <summary>Profil de départ : un contact et un débiteur fixes, des bénéficiaires lus ligne par ligne.</summary>
+    public static Profile NewProfile(SchemaCatalog catalog)
+    {
+        var p = new Profile { Lang = catalog.Lang, SchemasPath = catalog.SourcePath };
+        string S(LineKind k) => catalog.Resources.First(r => r.Kind == k).S;
+
+        var contact = new ResourceMapping { Name = "Contact", S = S(LineKind.Contact), Scope = ResourceScope.Fixed };
+        contact.Field("k").Mode = MappingMode.Constant; contact.Field("k").Value = "CONTACT-1";
+        contact.Field("l").Mode = MappingMode.Constant; contact.Field("l").Value = catalog.Lang;
+
+        var debtor = new ResourceMapping { Name = "Debtor", S = S(LineKind.Organisation), Scope = ResourceScope.Fixed };
+        debtor.Field("k").Mode = MappingMode.Constant; debtor.Field("k").Value = "DEBTOR-1";
+        debtor.Field("a.l").Mode = MappingMode.Constant; debtor.Field("a.l").Value = "150";
+
+        var beneficiaries = new ResourceMapping { Name = "Beneficiaries", S = S(LineKind.Person), Scope = ResourceScope.PerRow };
+        beneficiaries.Field("k").Mode = MappingMode.Template; beneficiaries.Field("k").Value = "PERS-{#row}";
+        beneficiaries.Field("a.l").Mode = MappingMode.Constant; beneficiaries.Field("a.l").Value = "150"; // Belgique (à remplacer par une colonne si besoin)
+
+        p.Resources.AddRange(new[] { contact, debtor, beneficiaries });
+        return p;
+    }
+}
+
+// ===================== Generator =====================
+
+public sealed class GeneratedLine
+{
+    public int Index { get; set; }                 // n° de ligne dans le .jsonl (1-based)
+    public JsonObject Json { get; init; } = new();
+    public LineKind Kind { get; init; }
+    public string Title { get; init; } = "";
+    public string? Key => Json["k"]?.ToString();
+    public string Origin { get; init; } = "";      // "paie.xlsx, ligne 14" ou "valeurs fixes"
+    public Guid MappingId { get; init; }
+    public List<string> Errors { get; } = new();
+    public List<string> Warnings { get; } = new();
+
+    public bool HasErrors => Errors.Count > 0;
+    public string Compact => Json.ToJsonString(Generator.CompactJson);
+    public string Pretty => Json.ToJsonString(Generator.PrettyJson);
+}
+
+public sealed class GenerationResult
+{
+    public List<GeneratedLine> Lines { get; } = new();
+    public List<string> Errors { get; } = new();
+    public List<string> Warnings { get; } = new();
+
+    public int FicheCount => Lines.Count(l => l.Kind == LineKind.Fiche);
+    public int ErrorLineCount => Lines.Count(l => l.HasErrors);
+    public bool HasStructuralErrors => Errors.Count > 0 || Lines.Any(l => l.HasErrors);
+
+    public string Verdict
+    {
+        get
+        {
+            if (Errors.Count > 0) return "Incomplete configuration: " + Errors[0];
+            var faultyRes = Lines.Count(l => l.Kind != LineKind.Fiche && l.HasErrors);
+            var faultyFiches = Lines.Count(l => l.Kind == LineKind.Fiche && l.HasErrors);
+            if (faultyRes > 0) return $"{faultyRes} resource(s) with errors: the SPF would reject the submission.";
+            if (faultyFiches > 0) return $"{faultyFiches} of {FicheCount} fiche(s) with errors: fix them before submitting.";
+            return Lines.Count == 0 ? "Nothing to generate." : $"OK — {FicheCount} fiche(s) ready to submit.";
+        }
+    }
+
+    public string ToJsonl() => string.Join("\n", Lines.Select(l => l.Compact)) + (Lines.Count > 0 ? "\n" : "");
+
+    public void Save(string path) => File.WriteAllText(path, ToJsonl(), new UTF8Encoding(false));
+
+    /// <summary>
+    /// Découpe l'envoi (la taille des envois sera limitée par le SPF) :
+    /// - separateResources : un fichier de ressources (préambule), puis les fiches ;
+    /// - maxFiches : au plus N fiches par fichier. Sans séparation, chaque fichier reprend
+    ///   les ressources dont ses fiches ont besoin, pour être complet à lui seul.
+    /// Retourne (suffixe, lignes) ; un seul élément avec un suffixe vide si rien n'est découpé.
+    /// </summary>
+    public List<(string Suffix, List<GeneratedLine> Lines)> Split(bool separateResources, int? maxFiches)
+    {
+        var resources = Lines.Where(l => l.Kind != LineKind.Fiche).ToList();
+        var fiches = Lines.Where(l => l.Kind == LineKind.Fiche).ToList();
+        var size = maxFiches is int m && m > 0 ? m : int.MaxValue;
+        var chunks = fiches.Count == 0 ? new List<List<GeneratedLine>>()
+            : fiches.Select((f, i) => (f, i)).GroupBy(x => x.i / size).Select(g => g.Select(x => x.f).ToList()).ToList();
+
+        var parts = new List<(string, List<GeneratedLine>)>();
+        if (separateResources)
+        {
+            if (resources.Count > 0) parts.Add(("-1-resources", resources));
+            for (var i = 0; i < chunks.Count; i++)
+                parts.Add((chunks.Count == 1 ? "-2-fiches" : $"-2-fiches-part{i + 1}", chunks[i]));
+            return parts;
+        }
+        if (chunks.Count <= 1) return new() { ("", Lines.ToList()) };
+
+        // Chaque partie : ressources référencées par ses fiches (dans l'ordre d'origine) + ses fiches
+        var byKey = resources.Where(r => r.Key != null).GroupBy(r => r.Key!).ToDictionary(g => g.Key, g => g.First());
+        for (var i = 0; i < chunks.Count; i++)
+        {
+            var needed = new HashSet<GeneratedLine>();
+            foreach (var f in chunks[i])
+                foreach (var v in StringValues(f.Json))
+                    if (byKey.TryGetValue(v, out var r)) needed.Add(r);
+            parts.Add(($"-part{i + 1}", resources.Where(needed.Contains).Concat(chunks[i]).ToList()));
+        }
+        return parts;
+    }
+
+    /// <summary>
+    /// Écrit l'envoi, découpé ou non. Retourne les fichiers créés.
+    /// En cas d'annulation, les fichiers déjà écrits sont supprimés (pas d'envoi à moitié écrit).
+    /// </summary>
+    public List<string> Save(string path, bool separateResources, int? maxFiches, ProgressReporter? progress = null)
+    {
+        var dir = Path.GetDirectoryName(Path.GetFullPath(path))!;
+        var name = Path.GetFileNameWithoutExtension(path);
+        var ext = Path.GetExtension(path) is { Length: > 0 } e ? e : ".jsonl";
+        var parts = Split(separateResources, maxFiches);
+        var written = new List<string>();
+        progress?.Phase("Writing the file", 0, 1, parts.Sum(p => p.Lines.Count));
+        var done = 0;
+        try
+        {
+            foreach (var (suffix, lines) in parts)
+            {
+                var file = Path.Combine(dir, name + suffix + ext);
+                written.Add(file);
+                using var w = new StreamWriter(file, false, new UTF8Encoding(false)) { NewLine = "\n" };
+                foreach (var l in lines)
+                {
+                    w.Write(l.Compact);
+                    w.Write('\n');
+                    progress?.Tick(++done);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            foreach (var f in written) try { File.Delete(f); } catch (IOException) { }
+            throw;
+        }
+        return written;
+    }
+
+    private static IEnumerable<string> StringValues(JsonNode? node)
+    {
+        switch (node)
+        {
+            case JsonObject o: foreach (var (_, v) in o) foreach (var s in StringValues(v)) yield return s; break;
+            case JsonArray a: foreach (var v in a) foreach (var s in StringValues(v)) yield return s; break;
+            case JsonValue v when v.TryGetValue<string>(out var str): yield return str; break;
+        }
+    }
+}
+
+/// <summary>Contexte d'évaluation : une ligne d'une source (ou aucune pour les valeurs fixes).</summary>
+public sealed record RowContext(LoadedSource? Source, int? Row, int Sequence)
+{
+    public string Describe() => Source is null ? "fixed values"
+        : Row is int r ? $"{Path.GetFileName(Source.Definition.Path)}, row {LoadedSource.DisplayRow(r)}"
+        : Path.GetFileName(Source.Definition.Path);
+}
+
+public sealed class Generator
+{
+    public static readonly JsonSerializerOptions CompactJson = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    public static readonly JsonSerializerOptions PrettyJson = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping, WriteIndented = true };
+
+    private readonly Profile _profile;
+    private readonly SchemaCatalog _catalog;
+    private readonly IReadOnlyDictionary<Guid, LoadedSource> _sources;
+
+    public Generator(Profile profile, SchemaCatalog catalog, IReadOnlyDictionary<Guid, LoadedSource> sources)
+    {
+        _profile = profile;
+        _catalog = catalog;
+        _sources = sources;
+    }
+
+    // ---------- Évaluation d'une zone ----------
+
+    /// <summary>Valeur texte brute d'une zone (avant conversion de type).</summary>
+    public string? EvaluateRaw(FieldMapping fm, RowContext ctx, out string? error)
+    {
+        error = null;
+        string? v;
+        switch (fm.Mode)
+        {
+            case MappingMode.Column:
+                if (ctx.Source is null) { error = "no source selected"; return null; }
+                if (ctx.Row is null) { error = "a \"fixed\" resource has no row: use a cell or a fixed value"; return null; }
+                if (string.IsNullOrEmpty(fm.Column)) { error = "no column selected"; return null; }
+                if (!ctx.Source.HasColumn(fm.Column)) { error = $"column \"{fm.Column}\" not found in the source"; return null; }
+                v = ctx.Source.Value(ctx.Row.Value, fm.Column);
+                break;
+            case MappingMode.Constant:
+                v = fm.Value;
+                break;
+            case MappingMode.Cell:
+                if (ctx.Source is null) { error = "no source selected to read the cell from"; return null; }
+                if (string.IsNullOrWhiteSpace(fm.Value)) { error = "empty cell address (e.g. B4, C* or Sheet1!B4)"; return null; }
+                v = ReadCell(fm.Value, ctx, out error);
+                if (error != null) return null;
+                break;
+            case MappingMode.Template:
+                v = ApplyTemplate(fm.Value ?? "", ctx, out error);
+                if (error != null) return null;
+                break;
+            default:
+                return null;
+        }
+        if (v is null) return null;
+        return ValueConverter.ApplyTransform(v, fm.Transform);
+    }
+
+    /// <summary>
+    /// Lit une cellule : « B4 » (fixe), « Feuil2!B4 », ou « C* » = colonne C de la ligne en cours
+    /// (C5 pour la ligne 5, C6 pour la ligne 6…), aussi vers une autre feuille : « Feuil2!C* ».
+    /// </summary>
+    private static string? ReadCell(string address, RowContext ctx, out string? error)
+    {
+        error = null;
+        var a = address.Trim();
+        if (a.EndsWith('*'))
+        {
+            if (ctx.Row is not int row) { error = $"\"{a}\" follows the current row: use it in the fiche or in a \"per row\" resource, or give a fixed cell such as B4"; return null; }
+            a = a[..^1] + LoadedSource.DisplayRow(row);
+        }
+        try { return ctx.Source!.Cell(a); }
+        catch (Exception ex) when (ex is FormatException or KeyNotFoundException) { error = ex.Message; return null; }
+    }
+
+    /// <summary>Année de revenus de l'envoi : valeur de {#year} dans les modèles (ex. clés de fiches).</summary>
+    public int? IncomeYear { get; set; }
+
+    private string ApplyTemplate(string template, RowContext ctx, out string? error)
+    {
+        string? err = null;
+        var result = Regex.Replace(template, @"\{([^{}]+)\}", m =>
+        {
+            var name = m.Groups[1].Value.Trim();
+            switch (name.ToLowerInvariant())
+            {
+                case "#ligne": case "#row": return ctx.Row is int r ? LoadedSource.DisplayRow(r).ToString() : "";
+                case "#n": return ctx.Sequence.ToString();
+                case "#year": case "#annee": case "#année": return (IncomeYear ?? DateTime.Today.Year).ToString(); // année de revenus
+            }
+            if (ctx.Source is null || ctx.Row is null) { err ??= $"{{{name}}}: no source row"; return ""; }
+            // {C*} : cellule de la colonne C sur la ligne en cours (aussi {Feuil2!C*})
+            if (name.EndsWith('*')) { var cell = ReadCell(name, ctx, out var cellErr); err ??= cellErr; return cell ?? ""; }
+            if (!ctx.Source.HasColumn(name)) { err ??= $"column \"{name}\" not found"; return ""; }
+            return ctx.Source.Value(ctx.Row.Value, name) ?? "";
+        });
+        error = err;
+        return result.Trim();
+    }
+
+    /// <summary>Valeur finale d'une zone, telle qu'elle sera écrite dans le JSON (pour l'aperçu).</summary>
+    public (JsonNode? Node, string? Error) Evaluate(FieldMapping fm, TargetField field, RowContext ctx)
+    {
+        if (fm.Mode == MappingMode.Resource) return (null, null);
+        var raw = EvaluateRaw(fm, ctx, out var error);
+        if (error != null) return (null, error);
+        if (raw is null) return (null, null);
+        var map = ValueConverter.ParseValueMap(fm.ValueMap);
+        return ValueConverter.Convert(raw, field, fm.DateFormat, map.Count > 0 ? map : null);
+    }
+
+    // ---------- Génération complète ----------
+
+    /// <summary>
+    /// Produit toutes les lignes (ressources puis fiches) et les valide.
+    /// <paramref name="progress"/> : avancement et annulation (OperationCanceledException).
+    /// </summary>
+    public GenerationResult Generate(ProgressReporter? progress = null)
+    {
+        var result = new GenerationResult();
+        var fixedLines = new Dictionary<Guid, GeneratedLine>();
+        var perRow = new Dictionary<string, (GeneratedLine Line, Guid Mapping)>(StringComparer.Ordinal);
+        var resourceLines = new List<GeneratedLine>();
+        var ficheLines = new List<GeneratedLine>();
+        var usedResources = new HashSet<Guid>();
+
+        var fiches = _profile.Fiches.Where(f => f.Enabled).ToList();
+        IncomeYear ??= fiches.Select(f => TargetSchema.YearOf(f.S)).FirstOrDefault(y => y != null);
+        if (fiches.Count == 0) result.Errors.Add("no fiche configured (Mapping tab)");
+
+        var totalRows = fiches.Sum(f => f.SourceId is Guid g && _sources.TryGetValue(g, out var src) ? src.DataRows.Count : 0);
+        progress?.Phase("Building the fiches", 0, 0.45, totalRows);
+        var rowsDone = 0;
+
+        foreach (var fm in fiches)
+        {
+            var ts = _catalog.Find(fm.S);
+            if (ts is null) { result.Errors.Add($"\"{fm.Name}\": fiche type {fm.S} is not in the loaded schemas"); continue; }
+            if (fm.SourceId is not Guid sid || !_sources.TryGetValue(sid, out var source))
+            { result.Errors.Add($"\"{fm.Name}\": no source loaded"); continue; }
+
+            var seq = 0;
+            foreach (var row in source.DataRows)
+            {
+                progress?.Tick(++rowsDone);
+                if (!string.IsNullOrEmpty(fm.RequiredColumn) && string.IsNullOrWhiteSpace(source.Value(row, fm.RequiredColumn))) continue;
+                var ctx = new RowContext(source, row, ++seq);
+
+                string? ResolveResource(Guid id, List<string> errors)
+                {
+                    var rm = _profile.Resources.FirstOrDefault(r => r.Id == id);
+                    if (rm is null) { errors.Add("resource deleted from the configuration"); return null; }
+                    usedResources.Add(id);
+                    if (rm.Scope == ResourceScope.Fixed)
+                    {
+                        if (!fixedLines.TryGetValue(id, out var fl))
+                        {
+                            var rctx = new RowContext(rm.SourceId is Guid rs && _sources.TryGetValue(rs, out var src) ? src : null, null, 1);
+                            fl = BuildLine(rm, rctx, null);
+                            fixedLines[id] = fl;
+                            resourceLines.Add(fl);
+                        }
+                        return fl.Key;
+                    }
+                    var line = BuildLine(rm, ctx, null);
+                    if (string.IsNullOrWhiteSpace(line.Key)) { errors.Add($"the key of \"{rm.Name}\" is empty for this row"); return null; }
+                    if (perRow.TryGetValue(line.Key!, out var existing))
+                    {
+                        if (existing.Line.Compact != line.Compact && existing.Line.Warnings.All(w => !w.StartsWith("Same key")))
+                            existing.Line.Warnings.Add($"Same key \"{line.Key}\" with different data ({line.Origin}): only the first version is sent");
+                    }
+                    else
+                    {
+                        perRow[line.Key!] = (line, id);
+                        resourceLines.Add(line);
+                    }
+                    return line.Key;
+                }
+
+                ficheLines.Add(BuildLine(fm, ctx, ResolveResource));
+            }
+            if (seq == 0) result.Warnings.Add($"\"{fm.Name}\": no data rows in the source");
+        }
+
+        foreach (var rm in _profile.Resources.Where(r => !usedResources.Contains(r.Id)))
+            result.Warnings.Add($"Resource \"{rm.Name}\" is not used by any fiche: it is not exported");
+
+        // Ressources d'abord (contacts, organisations, personnes), puis les fiches
+        result.Lines.AddRange(resourceLines.OrderBy(l => l.Kind switch { LineKind.Contact => 0, LineKind.Organisation => 1, _ => 2 }));
+        result.Lines.AddRange(ficheLines);
+        for (var i = 0; i < result.Lines.Count; i++) result.Lines[i].Index = i + 1;
+
+        Validate(result, progress: progress?.Sub(0.45, 1));
+        return result;
+    }
+
+    private GeneratedLine BuildLine(TargetMapping m, RowContext ctx, Func<Guid, List<string>, string?>? resolve)
+    {
+        var ts = _catalog.Find(m.S)!;
+        var json = new JsonObject { ["$s"] = ts.S };
+        var errors = new List<string>();
+
+        foreach (var field in ts.Fields)
+        {
+            if (!m.Fields.TryGetValue(field.Path, out var fm) || !fm.IsUsed) continue;
+            var label = Label(field);
+            JsonNode? node;
+            if (fm.Mode == MappingMode.Resource)
+            {
+                if (resolve is null || fm.ResourceId is not Guid rid) { errors.Add($"{label}: no resource selected"); continue; }
+                var refErrors = new List<string>();
+                var key = resolve(rid, refErrors);
+                errors.AddRange(refErrors.Select(e => $"{label}: {e}"));
+                if (key is null) continue;
+                node = JsonValue.Create(key);
+            }
+            else
+            {
+                var (n, err) = Evaluate(fm, field, ctx);
+                if (err != null) { errors.Add($"{label}: {err}{Where(fm)}"); continue; }
+                node = n;
+            }
+            if (node != null) SetPath(json, field.Path, node);
+        }
+
+        var line = new GeneratedLine
+        {
+            Json = json, Kind = ts.Kind, Title = ts.Kind == LineKind.Fiche ? ts.Title : $"{ts.Title} ({m.Name})",
+            Origin = ctx.Describe(), MappingId = m.Id
+        };
+        line.Errors.AddRange(errors);
+        return line;
+    }
+
+    /// <summary>
+    /// Une ressource « personne » doit représenter un seul individu (pas un couple : « Jean &amp; Marie Dupont »).
+    /// Plusieurs prénoms d'une même personne restent permis (« Jean Marie »).
+    /// </summary>
+    public static string? TwoPeopleWarning(JsonObject person)
+    {
+        var parts = new[] { "fn", "ln" }
+            .SelectMany(k => person[k] is JsonArray a ? a.Select(x => x?.ToString() ?? "") : person[k] is JsonValue v ? new[] { v.ToString() } : Array.Empty<string>())
+            .Where(s => s.Length > 0).ToList();
+        foreach (var s in parts)
+            if (Regex.IsMatch(s, @"(&|\+|/|\s(et|en|and|und|ou|of)\s)", RegexOptions.IgnoreCase))
+                return $"\"{s}\" looks like two people: a person resource must represent one single individual (no couples) — split it into two persons";
+        return null;
+    }
+
+    private static string Where(FieldMapping fm) => fm.Mode switch
+    {
+        MappingMode.Column => $" [column \"{fm.Column}\"]",
+        MappingMode.Cell => $" [cell {fm.Value}]",
+        _ => ""
+    };
+
+    public static string Label(TargetField f) =>
+        f.Title.Length > 0 && f.Title != f.Path ? $"{f.Path} ({(f.Title.Length > 60 ? f.Title[..57] + "…" : f.Title)})" : f.Path;
+
+    private static void SetPath(JsonObject root, string path, JsonNode value)
+    {
+        var parts = path.Split('.');
+        JsonObject cur = root;
+        for (var i = 0; i < parts.Length - 1; i++)
+        {
+            var p = parts[i];
+            if (p.EndsWith("[]"))
+            {
+                var name = p[..^2];
+                if (cur[name] is not JsonArray arr) cur[name] = arr = new JsonArray();
+                if (arr.Count == 0) arr.Add(new JsonObject());
+                cur = (JsonObject)arr[0]!;
+            }
+            else
+            {
+                if (cur[p] is not JsonObject o) cur[p] = o = new JsonObject();
+                cur = o;
+            }
+        }
+        cur[parts[^1]] = value;
+    }
+
+    // ---------- Validation avec les schémas du SPF ----------
+
+    /// <summary>Valide un fichier .jsonl existant (produit par ce programme ou un autre logiciel).</summary>
+    public static GenerationResult ValidateFile(string path, SchemaCatalog catalog, ProgressReporter? progress = null)
+    {
+        var result = new GenerationResult();
+        var no = 0;
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        progress?.Phase("Reading the file", 0, 0.2, stream.Length);
+        while (reader.ReadLine() is { } text)
+        {
+            no++;
+            progress?.Tick(stream.Position);
+            if (string.IsNullOrWhiteSpace(text)) { result.Warnings.Add($"Line {no} is empty (remove it)"); continue; }
+            JsonObject? obj = null;
+            string? error = null;
+            try { obj = JsonNode.Parse(text) as JsonObject; if (obj is null) error = "the line is not a JSON object { … }"; }
+            catch (JsonException ex) { error = "Invalid JSON: " + Regex.Replace(ex.Message, @"\s*(LineNumber|Path):.*$", ""); }
+            var s = obj?["$s"]?.ToString();
+            var ts = catalog.Find(s);
+            var gl = new GeneratedLine
+            {
+                Json = obj ?? new JsonObject(), Kind = Bow2.KindOf(s),
+                Title = ts?.Title ?? s ?? "?", Origin = $"{Path.GetFileName(path)}, line {no}"
+            };
+            if (error != null) gl.Errors.Add(error);
+            else if (s is null) gl.Errors.Add("missing \"$s\" field");
+            result.Lines.Add(gl);
+        }
+        for (var i = 0; i < result.Lines.Count; i++) result.Lines[i].Index = i + 1;
+        new Generator(new Profile(), catalog, new Dictionary<Guid, LoadedSource>()).Validate(result, skipUnparsable: true, progress?.Sub(0.2, 1));
+        return result;
+    }
+
+    private void Validate(GenerationResult result, bool skipUnparsable = false, ProgressReporter? progress = null)
+    {
+        var validator = new SchemaValidator(_catalog.Store);
+        var lines = new List<Line>();
+        progress?.Phase("Checking against the SPF schemas", 0, 0.95, result.Lines.Count);
+        var done = 0;
+
+        foreach (var gl in result.Lines)
+        {
+            progress?.Tick(++done);
+            if (skipUnparsable && gl.HasErrors && gl.Json.Count == 0) continue;
+            if (gl.Json["$s"] is null) continue;
+            var s = gl.Json["$s"]!.ToString();
+            var found = _catalog.Store.FindForS(s, _catalog.Lang);
+            var line = new Line
+            {
+                No = gl.Index, Json = gl.Json, S = s, Kind = Bow2.KindOf(s), Key = gl.Key,
+                Schema = found?.Schema, SchemaId = found?.Id, Title = gl.Title
+            };
+            lines.Add(line);
+            if (found is null) { gl.Errors.Add($"no schema found for {s}"); continue; }
+
+            foreach (var e in validator.Validate(gl.Json, found.Value.Schema, found.Value.Base).DistinctBy(e => (e.Path, e.Message)))
+            {
+                var field = _catalog.Find(s)?.Fields.FirstOrDefault(f => f.Path == Regex.Replace(e.Path, @"\[\d+\]", "[]"));
+                var where = e.Path.Length == 0 ? "" : (field != null ? Label(field) : e.Path) + ": ";
+                // Évite les doublons avec une erreur de conversion déjà signalée sur la même zone
+                if (!gl.Errors.Any(x => x.StartsWith(where) && where.Length > 0) || e.Keyword == "required")
+                    gl.Errors.Add(where + e.Message);
+            }
+            if (gl.Kind == LineKind.Fiche)
+                foreach (var z in Bow2.ReadOnlyZones(gl.Json, found.Value.Schema))
+                    gl.Warnings.Add($"Zone {z}: computed by Belcotax-on-web, no need to fill it in");
+        }
+
+        progress?.Phase("Checking identifiers and references", 0.95, 1, 1);
+        var byNo = result.Lines.ToDictionary(l => l.Index);
+        foreach (var l in lines) Bow2.CheckIdentifiers(l, (n, msg) => byNo[n].Errors.Add(msg));
+        foreach (var gl in result.Lines.Where(l => l.Kind == LineKind.Person))
+            if (TwoPeopleWarning(gl.Json) is string w) gl.Warnings.Add(w);
+        Bow2.CheckReferences(lines, new HashSet<string>(), (n, msg) => byNo[n].Errors.Add(msg), (n, msg) => byNo[n].Warnings.Add(msg));
+    }
+}
+
+// ===================== Countries =====================
+
+/// <summary>Un pays de référence : code INS (Registre national / Statbel), code ISO, nom.</summary>
+public sealed record Country(string Code, string Iso, string Name)
+{
+    public string Display => $"{Code} — {Name} ({Iso})";
+    public override string ToString() => Display;
+}
+
+public enum CountryMatchKind
+{
+    /// <summary>Correspondance de la table « Country codes ».</summary>
+    Table,
+    /// <summary>Code INS, nom officiel, anglais, local, ISO 2 ou 3 lettres.</summary>
+    Known,
+    /// <summary>Après nettoyage (« Kingdom of », « Royaume de », parenthèses…).</summary>
+    Cleaned,
+    /// <summary>Nom de pays contenu dans la valeur (« Bruxelles, Belgique »).</summary>
+    Contained,
+    /// <summary>Faute de frappe légère (« Belgiun »).</summary>
+    Fuzzy
+}
+
+public sealed record CountryMatch(string Code, CountryMatchKind Kind)
+{
+    /// <summary>Correspondance approximative : à faire confirmer par l'utilisateur.</summary>
+    public bool IsApproximate => Kind is CountryMatchKind.Contained or CountryMatchKind.Fuzzy;
+
+    public string Describe() => Kind switch
+    {
+        CountryMatchKind.Table => "from your table",
+        CountryMatchKind.Known => "known country name or code",
+        CountryMatchKind.Cleaned => "recognised after removing words such as \"Kingdom of\"",
+        CountryMatchKind.Contained => "country name found inside the value — please check",
+        _ => "close spelling (typo?) — please check"
+    };
+}
+
+/// <summary>Une correspondance « valeur trouvée dans les fichiers » → code pays INS.</summary>
+public sealed class CountryMapping
+{
+    public string Value { get; set; } = "";
+    public string? Code { get; set; }
+}
+
+/// <summary>
+/// Table des correspondances pays → code INS, enregistrée dans %AppData%\BelcotaxStudio\countries.json.
+/// Pré-remplie avec la liste officielle (annexe 5 « Liste des codes pays », Sécurité sociale, version 2026/2) :
+/// nom français, code ISO et noms usuels en néerlandais / anglais pour les pays courants.
+/// </summary>
+public sealed class CountryTable
+{
+    public List<CountryMapping> Mappings { get; set; } = new();
+    private Dictionary<string, string>? _index;
+
+    private static CountryTable? _current;
+
+    /// <summary>Table utilisée par les conversions (chargée par l'application au démarrage).</summary>
+    public static CountryTable Current
+    {
+        get => _current ??= CreateDefault(); // paresseux : la liste de référence doit être initialisée avant
+        set => _current = value;
+    }
+
+    public static IReadOnlyList<Country> Reference { get; } = ReferenceData
+        .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        .Select(l => l.Split(';')).Select(p => new Country(p[0], p[1], p[2]))
+        .OrderBy(c => ValueConverter.Normalize(c.Name), StringComparer.Ordinal).ToList();
+
+    public static Country? ByCode(string? code) => Reference.FirstOrDefault(c => c.Code == code);
+
+    /// <summary>Code INS d'une valeur source : « Belgique », « Belgium », « BEL », « Kingdom of Belgium »… null si inconnue.</summary>
+    public string? Lookup(string value) => Resolve(value)?.Code;
+
+    /// <summary>
+    /// Convertisseur intelligent. Ordre : 1) table de l'utilisateur, 2) code INS / noms connus (français, anglais,
+    /// nom local, ISO 2 et 3 lettres), 3) valeur nettoyée (« Kingdom of », « Royaume de », parenthèses…),
+    /// 4) nom de pays contenu dans la valeur (« Bruxelles, Belgique »), 5) faute de frappe légère (« Belgiun »).
+    /// Les étapes 4 et 5 ne répondent que si un seul pays correspond clairement.
+    /// </summary>
+    public CountryMatch? Resolve(string value)
+    {
+        var v = value.Trim();
+        if (v.Length == 0) return null;
+        _cache ??= new Dictionary<string, CountryMatch?>();
+        if (_cache.TryGetValue(v, out var cached)) return cached;
+        return _cache[v] = ResolveUncached(v);
+    }
+
+    private Dictionary<string, CountryMatch?>? _cache;
+
+    private CountryMatch? ResolveUncached(string v)
+    {
+        var n = ValueConverter.Normalize(v);
+
+        _index ??= Mappings.Where(m => !string.IsNullOrWhiteSpace(m.Value) && !string.IsNullOrWhiteSpace(m.Code))
+                           .GroupBy(m => ValueConverter.Normalize(m.Value))
+                           .ToDictionary(g => g.Key, g => g.First().Code!);
+        if (_index.TryGetValue(n, out var code)) return new(code, CountryMatchKind.Table);
+        if (v.Length == 3 && v.All(char.IsDigit) && ByCode(v) != null) return new(v, CountryMatchKind.Known);
+        if (Known.Value.Exact.TryGetValue(n, out code)) return new(code, CountryMatchKind.Known);
+
+        var cleaned = Clean(n);
+        if (cleaned.Length > 0 && cleaned != n)
+        {
+            if (_index.TryGetValue(cleaned, out code)) return new(code, CountryMatchKind.Cleaned);
+            if (Known.Value.Exact.TryGetValue(cleaned, out code)) return new(code, CountryMatchKind.Cleaned);
+        }
+        if (cleaned.Length > 0 && Known.Value.Cleaned.TryGetValue(cleaned, out code)) return new(code, CountryMatchKind.Cleaned);
+
+        // Nom contenu dans la valeur (mots entiers, le plus long l'emporte ; codes à 2-3 lettres exclus : « de », « be »…)
+        var padded = " " + n + " ";
+        var hits = Known.Value.Names.Concat(_index.Where(kv => kv.Key.Length >= 4))
+            .Where(kv => kv.Key.Length >= 4 && padded.Contains(" " + kv.Key + " "))
+            .OrderByDescending(kv => kv.Key.Length).ToList();
+        if (hits.Count > 0 && hits.Where(h => h.Key.Length == hits[0].Key.Length).Select(h => h.Value).Distinct().Count() == 1)
+            return new(hits[0].Value, CountryMatchKind.Contained);
+
+        // Faute de frappe : distance d'édition 1 (5 à 7 lettres) ou 2 (8 lettres et plus), un seul pays au meilleur score
+        var target = cleaned.Length > 0 ? cleaned : n;
+        var max = target.Length >= 8 ? 2 : target.Length >= 5 ? 1 : 0;
+        if (max > 0)
+        {
+            var scored = Known.Value.Names.Concat(_index)
+                .Where(kv => kv.Key.Length >= 4 && Math.Abs(kv.Key.Length - target.Length) <= max)
+                .Select(kv => (kv.Value, d: Distance(target, kv.Key)))
+                .Where(x => x.d <= max).OrderBy(x => x.d).ToList();
+            if (scored.Count > 0)
+            {
+                var best = scored[0];
+                var rival = scored.FirstOrDefault(x => x.Value != best.Value);
+                if (rival.Value is null || rival.d > best.d) return new(best.Value, CountryMatchKind.Fuzzy);
+            }
+        }
+        return null;
+    }
+
+    private static readonly HashSet<string> StopWords = new()
+    {
+        "the", "of", "and", "kingdom", "republic", "rep", "royaume", "republique", "de", "du", "la", "le", "les", "des", "d",
+        "l", "koninkrijk", "republiek", "van", "het", "der", "federal", "federale", "federation", "fed", "state", "etat",
+        "grand", "duche", "duchy", "democratic", "democratique", "dem", "people", "peoples", "s", "pop", "populaire",
+        "islamic", "islamique", "arab", "arabe", "united", "unie", "uni", "principality", "principaute", "sar", "ile", "iles"
+    };
+
+    /// <summary>« Kingdom of Belgium » → « belgium », « Allemagne (Rép. féd.) » → « allemagne ».</summary>
+    private static string Clean(string normalized)
+    {
+        var noParen = ValueConverter.Normalize(System.Text.RegularExpressions.Regex.Replace(normalized, @"\(.*?\)", " "));
+        return string.Join(' ', noParen.Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(w => !StopWords.Contains(w)));
+    }
+
+    /// <summary>Noms connus de chaque pays de référence : français, anglais, local (.NET), ISO 2 et 3 lettres.</summary>
+    private static readonly Lazy<(Dictionary<string, string> Exact, Dictionary<string, string> Cleaned, List<KeyValuePair<string, string>> Names)> Known = new(() =>
+    {
+        var exact = new Dictionary<string, string>();
+        var cleaned = new Dictionary<string, string>();
+        void Add(string? name, string code)
+        {
+            if (string.IsNullOrWhiteSpace(name)) return;
+            var n = ValueConverter.Normalize(name);
+            if (n.Length > 0) exact.TryAdd(n, code);
+            var c = Clean(n);
+            if (c.Length >= 4) cleaned.TryAdd(c, code);
+        }
+        foreach (var c in Reference)
+        {
+            Add(c.Name, c.Code);
+            Add(c.Iso, c.Code);
+            try
+            {
+                var r = new System.Globalization.RegionInfo(c.Iso);
+                Add(r.EnglishName, c.Code);
+                Add(r.NativeName, c.Code);
+                Add(r.ThreeLetterISORegionName, c.Code);
+            }
+            catch (ArgumentException) { /* code ISO non connu de .NET (ex. XK selon la plateforme) */ }
+        }
+        foreach (var line in Aliases.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var p = line.Split(':');
+            foreach (var a in p[1].Split(',')) Add(a.Trim(), p[0]);
+        }
+        var names = exact.Concat(cleaned).Where(kv => kv.Key.Length >= 4).ToList();
+        return (exact, cleaned, names);
+    });
+
+    private static int Distance(string a, string b)
+    {
+        var prev = new int[b.Length + 1];
+        var cur = new int[b.Length + 1];
+        for (var j = 0; j <= b.Length; j++) prev[j] = j;
+        for (var i = 1; i <= a.Length; i++)
+        {
+            cur[0] = i;
+            for (var j = 1; j <= b.Length; j++)
+                cur[j] = Math.Min(Math.Min(prev[j] + 1, cur[j - 1] + 1), prev[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1));
+            (prev, cur) = (cur, prev);
+        }
+        return prev[b.Length];
+    }
+
+    /// <summary>À appeler après une modification des correspondances.</summary>
+    public void Invalidate() { _index = null; _cache = null; }
+
+    public static CountryTable CreateDefault()
+    {
+        var t = new CountryTable();
+        var seen = new HashSet<string>();
+        void Add(string value, string code)
+        {
+            if (!string.IsNullOrWhiteSpace(value) && seen.Add(ValueConverter.Normalize(value)))
+                t.Mappings.Add(new CountryMapping { Value = value, Code = code });
+        }
+        foreach (var c in Reference)
+        {
+            Add(c.Name, c.Code);
+            var simple = System.Text.RegularExpressions.Regex.Replace(c.Name, @"\s*\(.*\)\s*$", "");
+            Add(simple, c.Code);
+            Add(c.Iso, c.Code);
+        }
+        foreach (var line in Aliases.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var p = line.Split(':');
+            foreach (var a in p[1].Split(',')) Add(a.Trim(), p[0]);
+        }
+        return t;
+    }
+
+    public static string FilePath => Path.Combine(AppSettingsFolder(), "countries.json");
+
+    private static string AppSettingsFolder()
+    {
+        var root = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData, Environment.SpecialFolderOption.Create);
+        if (string.IsNullOrEmpty(root)) root = Path.GetTempPath();
+        return Path.Combine(root, "BelcotaxStudio");
+    }
+
+    public static CountryTable Load()
+    {
+        try
+        {
+            if (File.Exists(FilePath))
+            {
+                var list = JsonSerializer.Deserialize<List<CountryMapping>>(File.ReadAllText(FilePath), Profile.JsonOptions);
+                if (list != null) return new CountryTable { Mappings = list };
+            }
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { /* table par défaut */ }
+        return CreateDefault();
+    }
+
+    public void Save()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+        var clean = Mappings.Where(m => !string.IsNullOrWhiteSpace(m.Value)).ToList();
+        File.WriteAllText(FilePath, JsonSerializer.Serialize(clean, Profile.JsonOptions));
+    }
+
+    /// <summary>Noms usuels en néerlandais / anglais / allemand pour les pays les plus fréquents.</summary>
+    private const string Aliases = """
+        150: Belgium, België, Belgie, Belgien, BEL, Belgique/België
+        111: Frankrijk, Frankreich, FRA
+        103: Germany, Duitsland, Deutschland, DEU, Allemagne
+        129: Netherlands, Nederland, The Netherlands, Holland, Hollande, Niederlande, NLD
+        113: Luxemburg, LUX
+        112: United Kingdom, UK, Verenigd Koninkrijk, Groot-Brittannië, Great Britain, Angleterre, England, Engeland, GBR
+        109: Spain, Spanje, España, Spanien, ESP
+        128: Italy, Italië, Italia, Italien, ITA
+        123: Portugal, PRT
+        127: Switzerland, Zwitserland, Schweiz, CHE
+        105: Austria, Oostenrijk, Österreich, AUT
+        116: Ireland, Ierland, IRL
+        114: Greece, Griekenland, Griechenland, GRC
+        122: Poland, Polen, POL
+        124: Romania, Roemenië, Rumänien, ROU
+        140: Czech Republic, Czechia, Tsjechië, République tchèque, CZE
+        108: Denmark, Denemarken, Dänemark, DNK
+        126: Sweden, Zweden, Schweden, SWE
+        121: Norway, Noorwegen, Norwegen, NOR
+        110: Finland, Finnland, FIN
+        115: Hungary, Hongarije, Ungarn, HUN
+        106: Bulgaria, Bulgarije, Bulgarien, BGR
+        354: Morocco, Marokko, MAR
+        262: Turkey, Türkiye, Turkije, Türkei, TUR
+        357: Tunisia, Tunesië, TUN
+        351: Algeria, Algerije, DZA
+        402: United States, USA, US, Verenigde Staten, États-Unis, Etats-Unis, America
+        401: CAN
+        145: Russia, Rusland, Russland, Russie, RUS
+        143: Oekraïne, UKR
+        218: China, Chine
+        207: India, Indië
+        306: Congo, RDC, DR Congo, Congo (RDC), COD, Democratic Republic of the Congo
+        309: Ivory Coast, Ivoorkust, Elfenbeinküste, Cote d'Ivoire
+        206: South Korea, Zuid-Korea, Corée du Sud, Korea
+        219: North Korea, Noord-Korea, Corée du Nord
+        149: Bosnia, Bosnië, Bosnie
+        154: Macedonia, Macédoine, Macedonië
+        140: Tchéquie
+        """;
+
+    private const string ReferenceData = """
+        251;AF;Afghanistan
+        325;ZA;Afrique du Sud (Rép. d')
+        101;AL;Albanie
+        351;DZ;Algérie
+        103;DE;Allemagne (Rép. féd.)
+        102;AD;Andorre
+        341;AO;Angola
+        490;AI;Anguilla (R.U.)
+        403;AG;Antigua-et-Barbuda
+        252;SA;Arabie Saoudite
+        343;KM;Archipel des Comores
+        511;AR;Argentine
+        249;AM;Arménie (Rép.)
+        611;AU;Australie
+        105;AT;Autriche
+        250;AZ;Azerbaïdjan (Rép.)
+        425;BS;Bahamas
+        268;BH;Bahreïn
+        237;BD;Bangladesh
+        423;BB;Barbade
+        142;BY;Bélarus (Rép.)
+        150;BE;Belgique
+        430;BZ;Belize
+        310;BJ;Bénin (Rép. pop. du)
+        485;BM;Bermudes
+        223;BT;Bhoutan
+        512;BO;Bolivie
+        149;BA;Bosnie-Herzégovine (Rép. de)
+        302;BW;Botswana
+        513;BR;Brésil
+        224;BN;Brunei
+        106;BG;Bulgarie
+        308;BF;Burkina Faso
+        303;BI;Burundi
+        492;KY;Caïmanes (R.U.)
+        216;KH;Cambodge (Royaume du)
+        304;CM;Cameroun
+        401;CA;Canada
+        339;CV;Cap Vert Iles du
+        514;CL;Chili
+        204;TW;Chine-Taïwan (Rép. de)
+        230;HK;Chine (Hong-Kong SAR)
+        231;MO;Chine (Macao SAR)
+        218;CN;Chine (Rép. pop. de)
+        107;CY;Chypre
+        515;CO;Colombie
+        306;CD;Congo (Rép. dém.)
+        307;CG;Congo (Rép. pop. du)
+        605;CK;Cook
+        219;KP;Corée du Nord (Rép. de)
+        206;KR;Corée du Sud (Rép. de)
+        411;CR;Costa Rica
+        309;CI;Côte d'Ivoire
+        146;HR;Croatie (Rép. de)
+        412;CU;Cuba
+        108;DK;Danemark
+        420;DO;Dominicaine (Rép.)
+        427;DM;Dominique (République)
+        421;SV;El Salvador
+        260;AE;Emirats arabes unis
+        516;EC;Equateur
+        349;ER;Erythrée
+        109;ES;Espagne
+        136;EE;Estonie
+        366;SZ;Eswatini
+        402;US;Etats-Unis d'Amérique
+        311;ET;Ethiopie
+        617;FJ;Fidji
+        110;FI;Finlande
+        111;FR;France
+        312;GA;Gabon
+        313;GM;Gambie
+        253;GE;Géorgie (Rép.)
+        314;GH;Ghana
+        180;GI;Gibraltar
+        114;GR;Grèce
+        426;GD;Grenade
+        498;GL;Groenland (D.K.)
+        496;GP;Guadeloupe (F.)
+        681;GU;Guam
+        413;GT;Guatémala
+        315;GN;Guinée
+        338;GW;Guinée-Bissau
+        337;GQ;Guinée équatoriale
+        521;GY;Guyane
+        581;GF;Guyane Française
+        419;HT;Haïti
+        414;HN;Honduras
+        115;HU;Hongrie
+        580;FK;Iles Falkland
+        603;MH;Iles Marshall (République des)
+        623;SB;Iles Salomon
+        488;TC;Iles Turks et Caicos
+        478;VI;Iles Vierges américaines (Etats-Unis)
+        479;VG;Iles Vierges britanniques (Royaume-Uni)
+        207;IN;Inde
+        208;ID;Indonésie
+        254;IQ;Irak
+        255;IR;Iran
+        116;IE;Irlande
+        117;IS;Islande
+        256;IL;Israël
+        128;IT;Italie
+        415;JM;Jamaïque
+        209;JP;Japon
+        257;JO;Jordanie
+        225;KZ;Kazakhstan (Rép.)
+        336;KE;Kenya
+        226;KG;Kirghizie (Rép.)
+        622;KI;Kiribati
+        153;XK;Kosovo
+        264;KW;Koweït
+        210;LA;Laos
+        301;LS;Lesotho
+        135;LV;Lettonie
+        258;LB;Liban
+        318;LR;Libéria
+        353;LY;Libye
+        118;LI;Liechtenstein
+        137;LT;Lituanie
+        113;LU;Luxembourg (Grand-Duché)
+        154;MK;Macédoine du Nord
+        212;MY;Malaisie
+        358;MW;Malawi
+        222;MV;Maldives
+        319;ML;Mali
+        119;MT;Malte
+        354;MA;Maroc
+        497;MQ;Martinique (F.)
+        317;MU;Maurice (Ile)
+        355;MR;Mauritanie
+        416;MX;Mexique
+        602;FM;Micronésie
+        144;MD;Moldavie (Rép.)
+        120;MC;Monaco (Principauté)
+        221;MN;Mongolie
+        151;ME;Monténégro
+        493;MS;Montserrat (R.U.)
+        340;MZ;Mozambique
+        201;MM;Myanmar
+        384;NA;Namibie
+        615;NR;Nauru
+        213;NP;Népal
+        417;NI;Nicaragua
+        321;NE;Niger
+        322;NG;Nigéria
+        604;NU;Niue
+        121;NO;Norvège
+        683;NC;Nouvelle-Calédonie
+        613;NZ;Nouvelle-Zélande
+        323;UG;Ouganda
+        227;UZ;Ouzbékistan (Rép.)
+        259;PK;Pakistan
+        679;PW;Palau
+        271;PS;Palestine (État de)
+        418;PA;Panama
+        619;PG;Papouasie-Nouvelle-Guinée
+        517;PY;Paraguay
+        129;NL;Pays-Bas
+        518;PE;Pérou
+        214;PH;Philippines
+        692;PN;Pitcairn (R.U.)
+        122;PL;Pologne
+        684;PF;Polynésie française
+        487;PR;Porto Rico
+        123;PT;Portugal
+        267;QA;Qatar
+        305;CF;République centrafricaine
+        345;DJ;Djibouti
+        428;LC;Sainte-Lucie
+        141;SK;Slovaquie
+        220;VN;Vietnam
+        140;CZ;Tchéquie (Rép. tchèque)
+        352;EG;Egypte
+        324;MG;Madagascar
+        387;RE;Réunion
+        124;RO;Roumanie
+        112;GB;Royaume-Uni
+        145;RU;Russie (Fédération de)
+        327;RW;Rwanda
+        388;EH;Sahara occidental
+        499;BL;Saint-Barthélemy (F.)
+        125;SM;Saint-Marin
+        495;PM;Saint-Pierre-et-Miquelon (F.)
+        133;VA;Saint-Siège (Vatican)
+        429;VC;Saint-Vincent
+        389;SH;Sainte-Hélène
+        606;WS;Samoa
+        690;AS;Samoa américaines
+        346;ST;Sao Tomé-et-Principe
+        320;SN;Sénégal
+        152;RS;Serbie
+        342;SC;Seychelles
+        328;SL;Sierra Leone
+        205;SG;Singapour
+        147;SI;Slovénie
+        329;SO;Somalie
+        356;SD;Soudan
+        365;SS;Soudan du Sud
+        203;LK;Sri Lanka
+        431;KN;Saint-Kitts-et-Nevis
+        126;SE;Suède
+        127;CH;Suisse
+        266;OM;Oman
+        522;SR;Suriname
+        261;SY;Syrie
+        228;TJ;Tadjikistan
+        332;TZ;Tanzanie
+        333;TD;Tchad
+        235;TH;Thaïlande
+        215;TL;Timor-Leste
+        334;TG;Togo
+        686;TK;Tokelau (N.-Z.)
+        616;TO;Tonga
+        422;TT;Trinité-et-Tobago
+        357;TN;Tunisie
+        229;TM;Turkménistan
+        262;TR;Turquie
+        621;TV;Tuvalu
+        143;UA;Ukraine
+        519;UY;Uruguay
+        624;VU;Vanuatu
+        520;VE;Venezuela
+        689;WF;Wallis-et-Futuna (F.)
+        270;YE;Yémen
+        335;ZM;Zambie
+        344;ZW;Zimbabwe
+        """;
+}

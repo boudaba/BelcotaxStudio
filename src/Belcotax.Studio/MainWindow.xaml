@@ -1,0 +1,991 @@
+<Window x:Class="Belcotax.Studio.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:core="clr-namespace:Belcotax.Core;assembly=Belcotax.Core"
+        Title="{Binding WindowTitle}" Width="1400" Height="860" MinWidth="1000" MinHeight="600"
+        WindowStartupLocation="CenterScreen"
+        Background="{StaticResource BgBrush}" Foreground="{StaticResource TextBrush}"
+        FontFamily="{StaticResource UiFont}" FontSize="13"
+        TextOptions.TextFormattingMode="Display" UseLayoutRounding="True">
+
+    <Window.Resources>
+        <!-- Écran de configuration d'une ressource ou d'une fiche (DataContext = MappingViewModel) -->
+        <DataTemplate x:Key="MappingTemplate" DataType="{x:Type core:MappingViewModel}">
+            <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <!-- ===== En-tête : nom, type, source ===== -->
+                    <Border Style="{StaticResource Card}" Margin="0,0,0,10">
+                        <StackPanel>
+                            <!-- Actions sur la ressource affichée (partage, retrait) + bandeau « partagée » -->
+                            <DockPanel Margin="0,0,0,10" Visibility="{Binding IsResource, Converter={StaticResource BoolToVis}}">
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
+                                    <Button Content="{Binding DataContext.ShareLabel, RelativeSource={RelativeSource AncestorType=Window}}"
+                                            ToolTip="{Binding DataContext.ShareTooltip, RelativeSource={RelativeSource AncestorType=Window}}"
+                                            Command="{Binding DataContext.ShareResourceCommand, RelativeSource={RelativeSource AncestorType=Window}}" />
+                                    <Button Content="{Binding DataContext.RemoveLabel, RelativeSource={RelativeSource AncestorType=Window}}" Style="{StaticResource GhostButton}" Margin="0"
+                                            ToolTip="Takes the resource out of this certificate type only (a shared resource stays in the library)"
+                                            Command="{Binding DataContext.RemoveResourceCommand, RelativeSource={RelativeSource AncestorType=Window}}" />
+                                </StackPanel>
+                                <Border Background="{StaticResource AccentSoftBrush}" CornerRadius="6" Padding="10,6" Margin="0,0,12,0"
+                                        Visibility="{Binding IsShared, Converter={StaticResource BoolToVis}}">
+                                    <TextBlock Text="{Binding SharedInfo}" TextWrapping="Wrap" FontSize="12" />
+                                </Border>
+                                <TextBlock Text="Only for this certificate type." Style="{StaticResource Dim}" FontSize="12" VerticalAlignment="Center"
+                                           Visibility="{Binding IsNotShared, Converter={StaticResource BoolToVis}}" />
+                            </DockPanel>
+                            <WrapPanel>
+                                <StackPanel Margin="0,0,14,6" Width="260" Visibility="{Binding IsResource, Converter={StaticResource BoolToVis}}">
+                                    <TextBlock Text="Title" Style="{StaticResource Label}" />
+                                    <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged, Delay=300}" Tag="e.g. Payroll contact, Exemple SRL (debtor)"
+                                             ToolTip="Shown in the resource list, the shared library and the mapping lists" />
+                                </StackPanel>
+                                <StackPanel Margin="0,0,14,6" Width="340" Visibility="{Binding IsResource, Converter={StaticResource BoolToVis}}">
+                                    <TextBlock Text="Type" Style="{StaticResource Label}" />
+                                    <ComboBox ItemsSource="{Binding TargetOptions}" SelectedItem="{Binding Target}" DisplayMemberPath="DisplayName"
+                                              IsEnabled="False" />
+                                </StackPanel>
+                                <StackPanel Margin="0,0,14,6" Width="260">
+                                    <TextBlock Text="Data source" Style="{StaticResource Label}" />
+                                    <ComboBox ItemsSource="{Binding SourceOptions}" SelectedItem="{Binding Source}" DisplayMemberPath="Display" />
+                                </StackPanel>
+                                <StackPanel Margin="0,0,14,6" Width="300" Visibility="{Binding IsResource, Converter={StaticResource BoolToVis}}">
+                                    <TextBlock Text="Scope" Style="{StaticResource Label}" />
+                                    <ComboBox ItemsSource="{Binding ScopeOptions}" SelectedValuePath="Value" SelectedValue="{Binding Scope}" DisplayMemberPath="Label" />
+                                </StackPanel>
+                                <StackPanel Margin="0,0,14,6" Width="220" Visibility="{Binding IsFiche, Converter={StaticResource BoolToVis}}">
+                                    <TextBlock Text="Skip rows where this column is empty" Style="{StaticResource Label}" />
+                                    <ComboBox ItemsSource="{Binding ColumnsWithNone}" SelectedItem="{Binding RequiredColumn}"
+                                              ToolTip="E.g. the employee ID: total or comment rows without an ID are skipped" />
+                                </StackPanel>
+                            </WrapPanel>
+                            <TextBlock Text="{Binding ScopeHint}" Style="{StaticResource Dim}" FontSize="12"
+                                       Visibility="{Binding IsResource, Converter={StaticResource BoolToVis}}" />
+                            <TextBlock Text="{Binding TargetDescription}" Style="{StaticResource Dim}" FontSize="12"
+                                       Visibility="{Binding IsFiche, Converter={StaticResource BoolToVis}}" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- ===== Barre d'outils ===== -->
+                    <DockPanel Grid.Row="1" Margin="0,0,0,8">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <Button Content="◀" Command="{Binding PrevRowCommand}" Style="{StaticResource GhostButton}" ToolTip="Previous row" />
+                            <TextBlock Text="{Binding PreviewRowLabel}" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="4,0" />
+                            <Button Content="▶" Command="{Binding NextRowCommand}" Style="{StaticResource GhostButton}" ToolTip="Next row" Margin="0" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBox Text="{Binding Search, UpdateSourceTrigger=PropertyChanged, Delay=200}" Width="260" Tag="Search a zone (code or label)…" Margin="0,0,12,0" />
+                            <CheckBox Content="Used zones only" IsChecked="{Binding OnlyUsed}" />
+                            <CheckBox Content="Show computed totals" IsChecked="{Binding ShowReadOnly}"
+                                      ToolTip="&quot;readOnly&quot; zones: computed by Belcotax-on-web, no need to fill them in" />
+                            <Button Content="✨ Suggest from headers" Command="{Binding AutoMapCommand}"
+                                    ToolTip="Automatically links columns whose header matches a zone (e.g. &quot;First name&quot;, &quot;NISS&quot;, &quot;2060&quot;)" />
+                            <Button Content="Clear all" Command="{Binding ClearCommand}" Style="{StaticResource GhostButton}" />
+                        </StackPanel>
+                    </DockPanel>
+
+                    <!-- ===== Résumé ===== -->
+                    <TextBlock Grid.Row="2" Text="{Binding Summary}" Margin="2,0,0,8" FontSize="12">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock" BasedOn="{StaticResource Dim}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding HasMissingRequired}" Value="True">
+                                        <Setter Property="Foreground" Value="{StaticResource WarningBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+
+                    <!-- ===== Zones + aperçu JSON ===== -->
+                    <Grid Grid.Row="3">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" MinWidth="600" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="360" MinWidth="220" />
+                        </Grid.ColumnDefinitions>
+
+                        <DataGrid ItemsSource="{Binding VisibleFields}" AutoGenerateColumns="False" SelectionUnit="FullRow"
+                                  VirtualizingPanel.VirtualizationMode="Standard"
+                                  CanUserSortColumns="False" CanUserReorderColumns="False" KeyboardNavigation.TabNavigation="Cycle">
+                            <DataGrid.RowStyle>
+                                <Style TargetType="DataGridRow" BasedOn="{StaticResource {x:Type DataGridRow}}">
+                                    <Setter Property="ToolTip" Value="{Binding Tooltip}" />
+                                    <Setter Property="ToolTipService.InitialShowDelay" Value="700" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsUsed}" Value="True">
+                                            <Setter Property="Background" Value="{StaticResource UsedRowBrush}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </DataGrid.RowStyle>
+
+                            <DataGrid.Columns>
+                                <!-- Obligatoire -->
+                                <DataGridTemplateColumn Width="22" MinWidth="22" CanUserResize="False" IsReadOnly="True">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding RequiredMark}" Foreground="{StaticResource WarningBrush}" FontSize="10"
+                                                       HorizontalAlignment="Center" ToolTip="Required zone" />
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+
+                                <!-- Zone -->
+                                <DataGridTemplateColumn Header="Zone" Width="270" MinWidth="140" IsReadOnly="True">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <StackPanel>
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="{Binding Path}" FontWeight="SemiBold" FontFamily="{StaticResource MonoFont}" />
+                                                    <TextBlock Text="{Binding TypeLabel}" Foreground="{StaticResource TextDimBrush}" FontSize="11" Margin="8,1,0,0" />
+                                                </StackPanel>
+                                                <TextBlock Text="{Binding Title}" Foreground="{StaticResource TextDimBrush}" FontSize="11.5"
+                                                           TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+
+                                <!-- Mode -->
+                                <DataGridTemplateColumn Header="Value source" Width="150" MinWidth="110">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <ComboBox ItemsSource="{Binding ModeOptions}" SelectedValuePath="Value" DisplayMemberPath="Label"
+                                                      SelectedValue="{Binding Mode, UpdateSourceTrigger=PropertyChanged}" />
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+
+                                <!-- Valeur : colonne / texte / code / ressource selon le mode -->
+                                <DataGridTemplateColumn Header="Column · value · cell · resource" Width="250" MinWidth="150">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <Grid>
+                                                <ComboBox ItemsSource="{Binding DataContext.Columns, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                                                          SelectedItem="{Binding Column, UpdateSourceTrigger=PropertyChanged}"
+                                                          Visibility="{Binding IsColumnMode, Converter={StaticResource BoolToVis}}" MaxDropDownHeight="420" />
+                                                <TextBox Text="{Binding Value, UpdateSourceTrigger=PropertyChanged, Delay=300}" Tag="{Binding ValuePlaceholder}"
+                                                         Visibility="{Binding IsFreeText, Converter={StaticResource BoolToVis}}" />
+                                                <ComboBox ItemsSource="{Binding Choices}" SelectedValuePath="Value"
+                                                          SelectedValue="{Binding ChoiceValue, UpdateSourceTrigger=PropertyChanged}"
+                                                          Visibility="{Binding IsChoiceConstant, Converter={StaticResource BoolToVis}}" MaxDropDownHeight="420" />
+                                                <ComboBox ItemsSource="{Binding ResourceOptions}" SelectedValuePath="Value" DisplayMemberPath="Label"
+                                                          SelectedValue="{Binding ResourceId, UpdateSourceTrigger=PropertyChanged}"
+                                                          Visibility="{Binding IsResourceMode, Converter={StaticResource BoolToVis}}" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+
+                                <!-- Transformation -->
+                                <DataGridTemplateColumn Header="Transformation" Width="140" MinWidth="110">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <ComboBox ItemsSource="{x:Static core:FieldViewModel.TransformOptions}" SelectedValuePath="Value" DisplayMemberPath="Label"
+                                                      SelectedValue="{Binding Transform, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanTransform}"
+                                                      ToolTip="Applied before conversion (e.g. &quot;First word&quot; to split &quot;MARTIN Marie&quot;)" />
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+
+                                <!-- Options : correspondances ou format de date -->
+                                <DataGridTemplateColumn Header="Value map / format" Width="160" MinWidth="120">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBox Text="{Binding Options, UpdateSourceTrigger=PropertyChanged, Delay=400}" Tag="{Binding OptionsPlaceholder}"
+                                                     IsEnabled="{Binding CanTransform}"
+                                                     ToolTip="Mappings &quot;source value = Belcotax value&quot; separated by ; (* = any other value). For a date: the source format if needed (e.g. dd/MM/yy)." />
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+
+                                <!-- Aperçu -->
+                                <DataGridTemplateColumn Header="Preview" Width="*" MinWidth="140" IsReadOnly="True">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding Preview}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Preview}"
+                                                       FontFamily="{StaticResource MonoFont}" FontSize="12">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Foreground" Value="{StaticResource SuccessBrush}" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding HasPreviewError}" Value="True">
+                                                                <Setter Property="Foreground" Value="{StaticResource ErrorBrush}" />
+                                                                <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                            </DataGrid.Columns>
+                        </DataGrid>
+
+                        <GridSplitter Grid.Column="1" />
+
+                        <Border Grid.Column="2" Style="{StaticResource Card}" Padding="10">
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Top" Text="JSON of the preview row" Style="{StaticResource H2}" />
+                                <TextBlock DockPanel.Dock="Top" Style="{StaticResource Dim}" FontSize="11.5" Margin="0,0,0,8"
+                                           Text="Updated on every change. The full file is in &quot;Preview &amp; export&quot;." />
+                                <TextBox Text="{Binding PreviewJson, Mode=OneWay}" Style="{StaticResource CodeBox}" />
+                            </DockPanel>
+                        </Border>
+                    </Grid>
+                </Grid>
+        </DataTemplate>
+    </Window.Resources>
+
+    <Window.InputBindings>
+        <KeyBinding Key="S" Modifiers="Ctrl" Command="{Binding SaveCommand}" />
+        <KeyBinding Key="F5" Command="{Binding GenerateCommand}" />
+        <KeyBinding Key="E" Modifiers="Ctrl" Command="{Binding ExportCommand}" />
+    </Window.InputBindings>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- ===== Barre du haut : choix de l'attestation ===== -->
+        <Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1" Padding="14,10">
+            <DockPanel LastChildFill="False">
+                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Width="30" Height="30" CornerRadius="7" Background="{StaticResource AccentBrush}" Margin="0,0,10,0">
+                        <TextBlock Text="B" FontWeight="Bold" FontSize="16" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <StackPanel VerticalAlignment="Center" Margin="0,0,24,0">
+                        <TextBlock Text="Belcotax Studio" Style="{StaticResource H1}" FontSize="15" />
+                        <TextBlock Text="CSV / Excel → Belcotax-on-web 2.0" Style="{StaticResource Dim}" FontSize="11" />
+                    </StackPanel>
+                    <TextBlock Text="Income year" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <StackPanel Orientation="Horizontal" Margin="0,0,16,0">
+                        <TextBox Text="{Binding YearText, UpdateSourceTrigger=PropertyChanged, Delay=400}" Width="70" MaxLength="4" Tag="2026"
+                                 IsEnabled="{Binding HasCatalog}" HorizontalContentAlignment="Center"
+                                 ToolTip="Income year (revenus), e.g. 2026. Its SPF schema zip must be loaded in ⚙ Preferences. Changing the year keeps the source, resources and mapping of the certificate type.">
+                            <TextBox.Style>
+                                <Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding HasYearError}" Value="True">
+                                            <Setter Property="BorderBrush" Value="{StaticResource ErrorBrush}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBox.Style>
+                        </TextBox>
+                        <!-- Message à droite de la zone quand l'année ne peut pas être utilisée -->
+                        <TextBlock Text="{Binding YearError}" Foreground="{StaticResource ErrorBrush}" FontSize="11" Margin="8,0,0,0"
+                                   MaxWidth="280" TextWrapping="Wrap" VerticalAlignment="Center"
+                                   Visibility="{Binding HasYearError, Converter={StaticResource BoolToVis}}" />
+                    </StackPanel>
+                    <TextBlock Text="Certificate" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <ComboBox ItemsSource="{Binding FormatOptions}" SelectedItem="{Binding SelectedFormat}" DisplayMemberPath="DisplayName"
+                              Style="{StaticResource FilterComboBox}" Tag="{Binding FormatFilter, Mode=TwoWay}"
+                              DropDownOpened="OnFilterComboOpened" DropDownClosed="OnFilterComboClosed"
+                              Width="460" MaxDropDownHeight="480" IsEnabled="{Binding HasCatalog}"
+                              ToolTip="Types ticked in the preferences. Each type's configuration is saved automatically." />
+                    <Button Content="Reset" Command="{Binding ResetFormatCommand}" Style="{StaticResource GhostButton}" Margin="6,0,0,0"
+                            ToolTip="Erase this type's configuration and start over" />
+                </StackPanel>
+
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="✓ auto-saved" Style="{StaticResource Dim}" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,14,0"
+                               Visibility="{Binding HasFormat, Converter={StaticResource BoolToVis}}" />
+                    <Button Content="🌍  Country codes" Command="{Binding OpenCountriesCommand}"
+                            ToolTip="Mappings between the country names in your files and the INS country codes" />
+                    <Button Content="⚙  Preferences" Command="{Binding OpenPreferencesCommand}" Margin="0"
+                            ToolTip="Certificate types offered, SPF schemas, language" />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- ===== Navigation et pages ===== -->
+        <TabControl Grid.Row="1" Style="{StaticResource NavTabControl}" ItemContainerStyle="{StaticResource NavTabItem}"
+                    SelectedIndex="{Binding SelectedTab}" IsEnabled="{Binding HasFormat}">
+            <TabItem>
+                <TabItem.Header>
+                    <StackPanel>
+                        <TextBlock Text="1   Source" FontWeight="SemiBold" />
+                        <TextBlock Text="CSV and Excel files" FontSize="11" Opacity="0.7" Margin="20,2,0,0" />
+                    </StackPanel>
+                </TabItem.Header>
+<!-- ===================== Sources ===================== -->
+                <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="280" />
+                            <ColumnDefinition Width="16" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <!-- Liste des sources -->
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Top" Text="Data sources" Style="{StaticResource H2}" />
+                            <TextBlock DockPanel.Dock="Top" Style="{StaticResource Dim}" Margin="0,0,0,10" FontSize="12"
+                                       Text="One CSV or Excel file per source. A fiche reads one row of its source at a time." />
+                            <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,10,0,0">
+                                <Button Content="+ Add a file…" Command="{Binding AddSourceCommand}" Style="{StaticResource AccentButton}" />
+                                <Button Content="Remove" Command="{Binding RemoveSourceCommand}" />
+                            </StackPanel>
+                            <Border Style="{StaticResource Card}" Padding="6">
+                                <ListBox ItemsSource="{Binding Sources}" SelectedItem="{Binding SelectedSource}">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                                                <TextBlock Text="{Binding FileName}" Style="{StaticResource Dim}" FontSize="11.5" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                                <TextBlock Text="{Binding Error}" Foreground="{StaticResource ErrorBrush}" FontSize="11.5" TextWrapping="Wrap"
+                                                           Visibility="{Binding HasError, Converter={StaticResource BoolToVis}}" />
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </Border>
+                        </DockPanel>
+
+                        <!-- Détail de la source sélectionnée -->
+                        <Grid Grid.Column="2" DataContext="{Binding SelectedSource}">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+                            <Grid.Style>
+                                <Style TargetType="Grid">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding}" Value="{x:Null}">
+                                            <Setter Property="Visibility" Value="Hidden" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Grid.Style>
+
+                            <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="220" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="12" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+
+                                    <StackPanel Margin="0,0,12,0">
+                                        <TextBlock Text="Name" Style="{StaticResource Label}" />
+                                        <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Margin="0,0,12,0">
+                                        <TextBlock Text="File" Style="{StaticResource Label}" />
+                                        <TextBox Text="{Binding Path, Mode=OneWay}" IsReadOnly="True" ToolTip="{Binding Path}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Bottom">
+                                        <Button Content="Change file…" Command="{Binding ChangeFileCommand}" />
+                                        <Button Content="Reload" Command="{Binding ReloadCommand}" ToolTip="Re-read the file (after editing it in Excel)" Margin="0" />
+                                    </StackPanel>
+
+                                    <WrapPanel Grid.Row="2" Grid.ColumnSpan="3">
+                                        <StackPanel Margin="0,0,16,0" Visibility="{Binding IsExcel, Converter={StaticResource BoolToVis}}">
+                                            <TextBlock Text="Sheet" Style="{StaticResource Label}" />
+                                            <ComboBox ItemsSource="{Binding Sheets}" SelectedItem="{Binding Sheet}" Width="200" />
+                                        </StackPanel>
+                                        <StackPanel Margin="0,0,16,0">
+                                            <TextBlock Text="Header row" Style="{StaticResource Label}" />
+                                            <TextBox Text="{Binding HeaderRow, UpdateSourceTrigger=LostFocus}" Width="120"
+                                                     ToolTip="Number of the row holding the column names (0 = no headers: columns are named A, B, C…)" />
+                                        </StackPanel>
+                        <StackPanel Margin="0,0,16,0">
+                            <TextBlock Text="First data row" Style="{StaticResource Label}" />
+                            <TextBox Text="{Binding FirstDataRow, UpdateSourceTrigger=LostFocus}" Width="120" Tag="{Binding FirstDataRowPlaceholder}"
+                                     ToolTip="Row where reading starts (e.g. 5). Each fiche then reads the next row: C5, C6, C7… Empty = the row after the headers." />
+                        </StackPanel>
+                        <StackPanel Margin="0,0,16,0">
+                            <TextBlock Text="Last data row" Style="{StaticResource Label}" />
+                            <TextBox Text="{Binding LastDataRow, UpdateSourceTrigger=LostFocus}" Width="120" Tag="until the end"
+                                     ToolTip="Optional: stop reading at this row (e.g. before a totals row). Empty rows are always skipped." />
+                        </StackPanel>
+                                        <StackPanel Margin="0,0,16,0" Visibility="{Binding IsCsv, Converter={StaticResource BoolToVis}}">
+                                            <TextBlock Text="Delimiter" Style="{StaticResource Label}" />
+                                            <TextBox Text="{Binding Delimiter, UpdateSourceTrigger=LostFocus}" Width="120" Tag="automatic"
+                                                     ToolTip="Leave empty for automatic detection. ; , | or \t for tab" />
+                                        </StackPanel>
+                                        <StackPanel VerticalAlignment="Bottom">
+                                            <TextBlock Text="{Binding Info}" Style="{StaticResource Dim}" Margin="0,0,0,6" />
+                                        </StackPanel>
+                                    </WrapPanel>
+                                </Grid>
+                            </Border>
+
+                            <Border Grid.Row="1" Background="{StaticResource ErrorSoftBrush}" CornerRadius="6" Padding="10,8" Margin="0,0,0,12"
+                                    Visibility="{Binding HasError, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="{Binding Error}" Foreground="{StaticResource ErrorBrush}" TextWrapping="Wrap" />
+                            </Border>
+
+                            <DockPanel Grid.Row="2">
+                                <TextBlock DockPanel.Dock="Top" Text="Data preview (rows that will be read, first 200)" Style="{StaticResource H2}" />
+                                <DataGrid ItemsSource="{Binding Preview}" AutoGenerateColumns="True" IsReadOnly="True"
+                                          AutoGeneratingColumn="OnAutoGeneratingColumn" FrozenColumnCount="1" />
+                            </DockPanel>
+                        </Grid>
+                    </Grid>
+            </TabItem>
+            <TabItem>
+                <TabItem.Header>
+                    <StackPanel>
+                        <TextBlock Text="2   Resources" FontWeight="SemiBold" />
+                        <TextBlock Text="Contact, debtor, beneficiaries" FontSize="11" Opacity="0.7" Margin="20,2,0,0" />
+                    </StackPanel>
+                </TabItem.Header>
+<!-- ===================== Ressources ===================== -->
+                <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="250" />
+                            <ColumnDefinition Width="16" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Top" Text="Resources" Style="{StaticResource H2}" />
+                            <TextBlock DockPanel.Dock="Top" Style="{StaticResource Dim}" FontSize="12" Margin="0,0,0,10" Text="The entities referenced by the fiches. Fixed = one for the whole submission (employer, contact). Per row = one per source row (employees), de-duplicated by key." />
+                            <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+                                <TextBlock Text="Add a resource" Style="{StaticResource Label}" />
+                                <Button Style="{StaticResource MenuButton}" Command="{Binding AddResourceCommand}" CommandParameter="person" ToolTip="Beneficiaries — one per row of the source">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="+" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource AccentBrush}" Width="18" VerticalAlignment="Center" />
+                                        <TextBlock Text="People" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                                <Button Style="{StaticResource MenuButton}" Command="{Binding AddResourceCommand}" CommandParameter="organisation" ToolTip="The debtor (employer) or a company beneficiary">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="+" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource AccentBrush}" Width="18" VerticalAlignment="Center" />
+                                        <TextBlock Text="Organisation" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                                <Button Style="{StaticResource MenuButton}" Command="{Binding AddResourceCommand}" CommandParameter="contact" ToolTip="The person the SPF can contact about this submission">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="+" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource AccentBrush}" Width="18" VerticalAlignment="Center" />
+                                        <TextBlock Text="Contact" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                                <Button Style="{StaticResource MenuButton}" x:Name="SharedButton" Command="{Binding OpenSharedPickerCommand}" ToolTip="Reuse a contact or debtor already set up for another certificate type">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="&#xE71B;" FontFamily="Segoe MDL2 Assets" FontSize="13" Foreground="{StaticResource AccentBrush}" Width="18" VerticalAlignment="Center" />
+                                        <TextBlock Text="From the shared library…" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                                <Popup IsOpen="{Binding IsSharedPickerOpen}" PlacementTarget="{Binding ElementName=SharedButton}" Placement="Right"
+                                       StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade">
+                                    <Border Style="{StaticResource Card}" Width="420" MaxHeight="440" Padding="12" Margin="6,0,0,0">
+                                        <DockPanel>
+                                            <TextBlock DockPanel.Dock="Top" Text="Shared resources" Style="{StaticResource H2}" Margin="0,0,0,2" />
+                                            <TextBlock DockPanel.Dock="Top" Style="{StaticResource Dim}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,8"
+                                                       Text="Saved with 🔗 Share. Added here, they stay linked: a change made in one certificate type applies to all." />
+                                            <TextBlock DockPanel.Dock="Top" Style="{StaticResource Dim}" FontStyle="Italic" TextWrapping="Wrap"
+                                                       Text="Nothing shared yet: select a resource (e.g. the debtor), give it a title and click 🔗 Share."
+                                                       Visibility="{Binding NoSharedLibrary, Converter={StaticResource BoolToVis}}" />
+                                            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                                <ItemsControl ItemsSource="{Binding SharedLibrary}">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <DockPanel Margin="0,0,0,8">
+                                                                <Button DockPanel.Dock="Right" Content="✕" Style="{StaticResource GhostButton}" Margin="4,0,0,0"
+                                                                        ToolTip="Delete from the shared library (certificate types that use it keep their own copy)"
+                                                                        Command="{Binding DataContext.DeleteSharedResourceCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                                        CommandParameter="{Binding}" />
+                                                                <Button DockPanel.Dock="Right" Content="{Binding Action}" Margin="8,0,0,0"
+                                                                        Command="{Binding DataContext.AddSharedResourceCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                                        CommandParameter="{Binding}" />
+                                                                <StackPanel>
+                                                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                                    <TextBlock Style="{StaticResource Dim}" FontSize="11" TextTrimming="CharacterEllipsis">
+                                                                        <Run Text="{Binding Kind, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding UsedIn, Mode=OneWay}" />
+                                                                    </TextBlock>
+                                                                </StackPanel>
+                                                            </DockPanel>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </ScrollViewer>
+                                        </DockPanel>
+                                    </Border>
+                                </Popup>
+                            </StackPanel>
+                            <Border Style="{StaticResource Card}" Padding="6">
+                                <ListBox ItemsSource="{Binding Resources}" SelectedItem="{Binding SelectedResource}" HorizontalContentAlignment="Stretch">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <DockPanel>
+                                                <!-- Corbeille : supprime une ressource propre, délie une ressource partagée -->
+                                                <Button DockPanel.Dock="Right" Style="{StaticResource BinButton}" VerticalAlignment="Center" ToolTip="{Binding BinTooltip}"
+                                                        Command="{Binding DataContext.RemoveResourceCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"
+                                                        CommandParameter="{Binding}" />
+                                                <StackPanel>
+                                                    <TextBlock Text="{Binding Display}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Text="{Binding Summary}" Style="{StaticResource Dim}" FontSize="11" MaxHeight="30" TextTrimming="CharacterEllipsis" />
+                                                </StackPanel>
+                                            </DockPanel>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </Border>
+                        </DockPanel>
+
+                        <!-- Configuration : modèle « MappingTemplate » ci-dessus -->
+                        <ContentControl Grid.Column="2" Content="{Binding SelectedResource}" ContentTemplate="{StaticResource MappingTemplate}" />
+                    </Grid>
+            </TabItem>
+            <TabItem>
+                <TabItem.Header>
+                    <StackPanel>
+                        <TextBlock Text="3   Mapping" FontWeight="SemiBold" />
+                        <TextBlock Text="Columns → fiche zones" FontSize="11" Opacity="0.7" Margin="20,2,0,0" />
+                    </StackPanel>
+                </TabItem.Header>
+                <!-- ===================== Mapping de la fiche (modèle « MappingTemplate » ci-dessus) ===================== -->
+                <ContentControl Content="{Binding SelectedFiche}" ContentTemplate="{StaticResource MappingTemplate}" />
+            </TabItem>
+            <TabItem>
+                <TabItem.Header>
+                    <StackPanel>
+                        <TextBlock Text="4   Preview &amp; export" FontWeight="SemiBold" />
+                        <TextBlock Text="JSON, validation, .jsonl" FontSize="11" Opacity="0.7" Margin="20,2,0,0" />
+                    </StackPanel>
+                </TabItem.Header>
+<!-- ===================== Aperçu et export ===================== -->
+                <Grid DataContext="{Binding Preview}">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <!-- ===== Verdict et actions ===== -->
+                        <Border Margin="0,0,0,10" CornerRadius="8" Padding="14,12" BorderThickness="1">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+                                    <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsOk}" Value="True">
+                                            <Setter Property="Background" Value="{StaticResource SuccessSoftBrush}" />
+                                            <Setter Property="BorderBrush" Value="{StaticResource SuccessBrush}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsKo}" Value="True">
+                                            <Setter Property="Background" Value="{StaticResource ErrorSoftBrush}" />
+                                            <Setter Property="BorderBrush" Value="{StaticResource ErrorBrush}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button Content="↻ Generate" Command="{Binding DataContext.GenerateCommand, RelativeSource={RelativeSource AncestorType=Window}}" ToolTip="F5" />
+                                    <Button Content="Validate a .jsonl…" Command="{Binding DataContext.ValidateFileCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                            ToolTip="Check an existing file (produced by this program or by payroll software)" />
+                                    <Button Content="Copy the .jsonl" Command="{Binding CopyJsonlCommand}" />
+                                    <Button Content="Export the .jsonl…" Style="{StaticResource AccentButton}" Margin="0"
+                                            Command="{Binding DataContext.ExportCommand, RelativeSource={RelativeSource AncestorType=Window}}" ToolTip="Ctrl+E" />
+                                </StackPanel>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Verdict}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding Counts}" Style="{StaticResource Dim}" Margin="0,3,0,0" />
+                                    <!-- Options d'export : découpage des gros envois -->
+                                    <WrapPanel Margin="0,8,0,0">
+                                        <CheckBox Content="Resources and fiches in separate files" VerticalAlignment="Center"
+                                                  IsChecked="{Binding DataContext.ExportSeparateResources, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                  ToolTip="Recommended by the SPF for large files: first a file with contacts, organisations and persons, then the fiches" />
+                                        <TextBlock Text="Max fiches per file" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="4,0,6,0" />
+                                        <TextBox Text="{Binding DataContext.ExportMaxFiches, RelativeSource={RelativeSource AncestorType=Window}, UpdateSourceTrigger=LostFocus}" Width="80" Tag="no limit"
+                                                 ToolTip="Splits the fiches into several files. Without separate resources, each file also contains the persons and debtor its fiches need." />
+                                        <TextBlock Text="{Binding DataContext.ExportPlan, RelativeSource={RelativeSource AncestorType=Window}}" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="14,0,0,0" FontSize="11.5" />
+                                    </WrapPanel>
+                                    <!-- Limites annoncées par le SPF (présentation BOW 2.0) : à mettre à jour quand le maximum sera publié -->
+                                    <TextBlock Style="{StaticResource Dim}" FontSize="11" Margin="0,4,0,0" TextWrapping="Wrap"
+                                               Text="ℹ SPF (BOW 2.0): submission size will be limited, but the maximum is not defined yet; for large files, send resources and fiches separately. A submission is rejected above 100 faulty fiches or 5 % (the lower of the two)." />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+
+                        <!-- Messages globaux (configuration) -->
+                        <ItemsControl Grid.Row="1" ItemsSource="{Binding GlobalMessages}" Margin="0,0,0,8">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding}" Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap" Margin="2,0,0,3" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <!-- ===== Lignes + JSON ===== -->
+                        <Grid Grid.Row="2">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" MinWidth="420" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="460" MinWidth="260" />
+                            </Grid.ColumnDefinitions>
+
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,8">
+                                    <TextBlock Text="Generated lines" Style="{StaticResource H2}" Margin="0,4,12,0" />
+                                    <ComboBox ItemsSource="{Binding FilterOptions}" SelectedItem="{Binding Filter}" Width="160" />
+                                </StackPanel>
+                                <DataGrid ItemsSource="{Binding Lines}" SelectedItem="{Binding Selected}" AutoGenerateColumns="False" IsReadOnly="True">
+                                    <DataGrid.Columns>
+                                        <DataGridTemplateColumn Width="30">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock Text="{Binding Status}" FontWeight="Bold" HorizontalAlignment="Center">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Setter Property="Foreground" Value="{StaticResource SuccessBrush}" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding HasWarnings}" Value="True">
+                                                                        <Setter Property="Foreground" Value="{StaticResource WarningBrush}" />
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding HasErrors}" Value="True">
+                                                                        <Setter Property="Foreground" Value="{StaticResource ErrorBrush}" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
+                                        <DataGridTextColumn Header="#" Binding="{Binding Index}" Width="44" />
+                                        <DataGridTextColumn Header="Type" Binding="{Binding Title}" Width="190" />
+                                        <DataGridTextColumn Header="Key (k)" Binding="{Binding Key}" Width="140" />
+                                        <DataGridTextColumn Header="Origin" Binding="{Binding Origin}" Width="170" />
+                                        <DataGridTextColumn Header="Message" Binding="{Binding FirstMessage}" Width="*">
+                                            <DataGridTextColumn.ElementStyle>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                                                    <Setter Property="ToolTip" Value="{Binding FirstMessage}" />
+                                                </Style>
+                                            </DataGridTextColumn.ElementStyle>
+                                        </DataGridTextColumn>
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </DockPanel>
+
+                            <GridSplitter Grid.Column="1" />
+
+                            <TabControl Grid.Column="2" Style="{StaticResource FlatTabControl}">
+                                <TabItem Header="Selected line">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="*" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <TextBox Text="{Binding SelectedJson, Mode=OneWay}" Style="{StaticResource CodeBox}" />
+                                        <ItemsControl Grid.Row="1" ItemsSource="{Binding SelectedMessages}" Margin="0,8,0,0" MaxHeight="180">
+                                            <ItemsControl.Template>
+                                                <ControlTemplate TargetType="ItemsControl">
+                                                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                                        <ItemsPresenter />
+                                                    </ScrollViewer>
+                                                </ControlTemplate>
+                                            </ItemsControl.Template>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,0,0,4" Foreground="{StaticResource TextBrush}" />
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <Button Grid.Row="1" Content="Copy the line" Command="{Binding CopyLineCommand}" Style="{StaticResource GhostButton}"
+                                                HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0" />
+                                    </Grid>
+                                </TabItem>
+                                <TabItem Header="Full .jsonl file">
+                                    <TextBox Text="{Binding Jsonl, Mode=OneWay}" Style="{StaticResource CodeBox}" />
+                                </TabItem>
+                            </TabControl>
+                        </Grid>
+                    </Grid>
+            </TabItem>
+        </TabControl>
+
+        <!-- ===== Aucun schéma : écran d'accueil ===== -->
+        <Border Grid.Row="1" Background="{StaticResource BgBrush}" Visibility="{Binding NoCatalog, Converter={StaticResource BoolToVis}}">
+            <Border Style="{StaticResource Card}" HorizontalAlignment="Center" VerticalAlignment="Center" Width="560" Padding="28">
+                <StackPanel>
+                    <TextBlock Text="Welcome to Belcotax Studio" Style="{StaticResource H1}" Margin="0,0,0,10" />
+                    <TextBlock Style="{StaticResource Dim}" Margin="0,0,0,18">
+                        To get started, load the Belcotax-on-web schema zip published by the SPF Finances
+                        (e.g. 161-schemas-preproduction-bow.zip). It describes the 36 fiches 281.xx: the application
+                        uses it to offer the zones, convert values and validate the JSON.
+                    </TextBlock>
+                    <Button Content="Load the schema zip…" Command="{Binding LoadSchemasCommand}" Style="{StaticResource AccentButton}"
+                            HorizontalAlignment="Left" Padding="16,8" />
+                    <TextBlock Style="{StaticResource Dim}" FontSize="11.5" Margin="0,14,0,0"
+                               Text="Tip: put the zip next to BelcotaxStudio.exe so that it is loaded automatically." />
+                </StackPanel>
+            </Border>
+        </Border>
+
+        <!-- ===== Aucune attestation choisie ===== -->
+        <Border Grid.Row="1" Background="{StaticResource BgBrush}" Visibility="{Binding ShowNoFormat, Converter={StaticResource BoolToVis}}">
+            <Border Style="{StaticResource Card}" HorizontalAlignment="Center" VerticalAlignment="Center" Width="520" Padding="28">
+                <StackPanel>
+                    <TextBlock Text="Choose a certificate type" Style="{StaticResource H1}" Margin="0,0,0,10" />
+                    <TextBlock Text="{Binding NoFormatHint}" Style="{StaticResource Dim}" Margin="0,0,0,18" />
+                    <Button Content="⚙  Preferences" Command="{Binding OpenPreferencesCommand}" HorizontalAlignment="Left" />
+                </StackPanel>
+            </Border>
+        </Border>
+
+        <!-- ===== Barre d'état ===== -->
+        <Border Grid.Row="2" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="14,6">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Right" Style="{StaticResource Dim}" FontSize="11.5"
+                           Text="F5 generate · Ctrl+E export · Esc close preferences" />
+                <TextBlock Text="{Binding Status}" Style="{StaticResource Dim}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+            </DockPanel>
+        </Border>
+
+        <!-- ===== Préférences ===== -->
+        <Border Grid.Row="0" Grid.RowSpan="3" Background="#CC0E0F11" Visibility="{Binding IsPreferencesOpen, Converter={StaticResource BoolToVis}}">
+            <Border Style="{StaticResource Card}" Margin="60,40" MaxWidth="1100" Padding="22">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,16">
+                        <Button DockPanel.Dock="Right" Content="Close" Command="{Binding ClosePreferencesCommand}" Style="{StaticResource AccentButton}" Margin="0" IsCancel="True" />
+                        <TextBlock Text="Preferences" Style="{StaticResource H1}" />
+                    </DockPanel>
+
+                    <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,18">
+                        <StackPanel Margin="0,0,40,0">
+                            <TextBlock Text="SPF schemas (one zip per income year)" Style="{StaticResource Label}" />
+                            <TextBlock Text="{Binding SchemasLabel}" Margin="0,0,0,6" />
+                            <ItemsControl ItemsSource="{Binding SchemaFiles}" Margin="0,0,0,6">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
+                                            <Button Content="✕" Style="{StaticResource GhostButton}" Padding="6,0" Margin="0,0,6,0" ToolTip="Remove this zip"
+                                                    Command="{Binding DataContext.RemoveSchemasCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" />
+                                            <TextBlock Text="{Binding}" Style="{StaticResource Dim}" FontSize="11.5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="560" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <StackPanel Orientation="Horizontal">
+                                <Button Content="+ Add another year…" Command="{Binding AddSchemasCommand}" ToolTip="Load the schema zip of another income year (the zips already loaded are kept)" />
+                                <Button Content="Replace all…" Command="{Binding LoadSchemasCommand}" Style="{StaticResource GhostButton}" ToolTip="Replace the loaded schemas by a single zip (e.g. the final version)" />
+                            </StackPanel>
+                        </StackPanel>
+                        <StackPanel>
+                            <TextBlock Text="Label language" Style="{StaticResource Label}" />
+                            <ComboBox ItemsSource="{Binding LangOptions}" SelectedItem="{Binding Lang}" Width="80" HorizontalAlignment="Left" />
+                        </StackPanel>
+                    </WrapPanel>
+
+                    <StackPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+                        <TextBlock Text="Certificate types" Style="{StaticResource H2}" />
+                        <TextBlock Style="{StaticResource Dim}" FontSize="12"
+                                   Text="Tick the types you use: only these are offered in the &quot;Certificate&quot; list of the main screen." />
+                    </StackPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+                        <TextBlock DockPanel.Dock="Right" Text="{Binding FormatsSummary}" Style="{StaticResource Dim}" VerticalAlignment="Center" />
+                        <StackPanel Orientation="Horizontal">
+                            <TextBox Text="{Binding FormatSearch, UpdateSourceTrigger=PropertyChanged, Delay=200}" Width="300"
+                                     Tag="Search (e.g. 281.50, dons, pensions…)" Margin="0,0,12,0" />
+                            <Button Content="Configured only" Command="{Binding CheckUsedFormatsCommand}"
+                                    ToolTip="Keeps ticked only the types that have a configuration" />
+                        </StackPanel>
+                    </DockPanel>
+                            <DataGrid ItemsSource="{Binding Formats}" AutoGenerateColumns="False" CanUserSortColumns="True"
+                                      VirtualizingPanel.VirtualizationMode="Standard">
+                                <DataGrid.RowStyle>
+                                    <Style TargetType="DataGridRow" BasedOn="{StaticResource {x:Type DataGridRow}}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsVisible}" Value="True">
+                                                <Setter Property="Background" Value="{StaticResource UsedRowBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </DataGrid.RowStyle>
+                                <DataGrid.Columns>
+                                    <DataGridTemplateColumn Width="80">
+                                <!-- Case d'en-tête : tout cocher / tout décocher (état intermédiaire si mélange) -->
+                                <DataGridTemplateColumn.HeaderTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Orientation="Horizontal">
+                                            <CheckBox IsThreeState="False" Margin="0,0,6,0"
+                                                      IsChecked="{Binding DataContext.AllFormatsChecked, RelativeSource={RelativeSource AncestorType=DataGrid}, UpdateSourceTrigger=PropertyChanged}"
+                                                      ToolTip="Tick / untick all (displayed types)" />
+                                            <TextBlock Text="Use" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.HeaderTemplate>
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <CheckBox IsChecked="{Binding IsVisible, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" Margin="0" />
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                    <DataGridTextColumn Header="Fiche" Binding="{Binding Title}" Width="90" IsReadOnly="True" FontWeight="SemiBold" />
+                                    <DataGridTextColumn Header="Description" Binding="{Binding Description}" Width="*" IsReadOnly="True">
+                                        <DataGridTextColumn.ElementStyle>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="TextWrapping" Value="Wrap" />
+                                            </Style>
+                                        </DataGridTextColumn.ElementStyle>
+                                    </DataGridTextColumn>
+                                    <DataGridTextColumn Header="Zones" Binding="{Binding ZonesLabel}" Width="190" IsReadOnly="True" SortMemberPath="ZoneCount">
+                                        <DataGridTextColumn.ElementStyle>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Foreground" Value="{StaticResource TextDimBrush}" />
+                                            </Style>
+                                        </DataGridTextColumn.ElementStyle>
+                                    </DataGridTextColumn>
+                                    <DataGridTextColumn Header="Configuration" Binding="{Binding ConfiguredLabel}" Width="120" IsReadOnly="True" SortMemberPath="IsConfigured">
+                                        <DataGridTextColumn.ElementStyle>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
+                                            </Style>
+                                        </DataGridTextColumn.ElementStyle>
+                                    </DataGridTextColumn>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                </DockPanel>
+            </Border>
+        </Border>
+
+        <!-- ===== Country codes ===== -->
+        <Border Grid.Row="0" Grid.RowSpan="3" Background="#CC0E0F11" DataContext="{Binding Countries}"
+                Visibility="{Binding IsOpen, Converter={StaticResource BoolToVis}}">
+            <Border Style="{StaticResource Card}" Margin="60,40" MaxWidth="1000" Padding="22">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                        <Button DockPanel.Dock="Right" Content="Close" Command="{Binding CloseCommand}" Style="{StaticResource AccentButton}" Margin="0" IsCancel="True" />
+                        <TextBlock Text="Country codes" Style="{StaticResource H1}" />
+                    </DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Style="{StaticResource Dim}" FontSize="12" Margin="0,0,0,12"
+                               Text="Belcotax expects a 3-digit INS country code (e.g. 150 for Belgium). Each line maps a value found in your files (name, ISO code…) to a country. The list is pre-filled from the official country code list (Social Security, annex 5, version 2026/2); comparisons ignore case and accents." />
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+                        <TextBlock DockPanel.Dock="Right" Text="{Binding Summary}" Style="{StaticResource Dim}" VerticalAlignment="Center" />
+                        <StackPanel Orientation="Horizontal">
+                            <TextBox Text="{Binding Search, UpdateSourceTrigger=PropertyChanged, Delay=200}" Width="260" Tag="Search (e.g. Maroc, NL, 129…)" Margin="0,0,12,0" />
+                            <Button Content="+ Add" Command="{Binding AddCommand}" Style="{StaticResource AccentButton}" />
+                            <Button Content="🔍 Detect from source" Command="{Binding DetectCommand}"
+                                    ToolTip="Reads the country columns of the current certificate's source and adds the values that are not recognised yet" />
+                            <Button Content="Reset to default list" Command="{Binding ResetCommand}" Style="{StaticResource GhostButton}" />
+                        </StackPanel>
+                    </DockPanel>
+                    <!-- Tester le convertisseur intelligent -->
+                    <Border DockPanel.Dock="Top" Background="{StaticResource Surface2Brush}" CornerRadius="6" Padding="10,8" Margin="0,0,0,10">
+                        <DockPanel>
+                            <TextBlock Text="Try" Style="{StaticResource Label}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                            <TextBox Text="{Binding TryValue, UpdateSourceTrigger=PropertyChanged}" Width="260" Tag="e.g. Kingdom of Belgium, Nederlnd, BEL…" Margin="0,0,12,0" />
+                            <TextBlock Text="{Binding TryResult}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                       ToolTip="Order: your table, known names and codes (French, English, local, ISO 2/3), cleaned value, country name inside the value, close spelling." />
+                        </DockPanel>
+                    </Border>
+                    <DataGrid ItemsSource="{Binding Rows}" AutoGenerateColumns="False" CanUserSortColumns="False"
+                              VirtualizingPanel.VirtualizationMode="Standard">
+                        <DataGrid.RowStyle>
+                            <Style TargetType="DataGridRow" BasedOn="{StaticResource {x:Type DataGridRow}}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsMissing}" Value="True">
+                                        <Setter Property="Background" Value="{StaticResource WarningSoftBrush}" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding HasNote}" Value="True">
+                                        <Setter Property="Background" Value="{StaticResource AccentSoftBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </DataGrid.RowStyle>
+                        <DataGrid.Columns>
+                            <DataGridTemplateColumn Header="Value in your files" Width="260">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <TextBox Text="{Binding Value, UpdateSourceTrigger=PropertyChanged, Delay=300}" Tag="e.g. Marokko" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="Country (INS code)" Width="*">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <StackPanel>
+                                            <ComboBox ItemsSource="{Binding Options}" SelectedValuePath="Code" DisplayMemberPath="Display"
+                                                      SelectedValue="{Binding Code, UpdateSourceTrigger=PropertyChanged}"
+                                                      Style="{StaticResource FilterComboBox}" Tag="{Binding Filter, Mode=TwoWay}"
+                                                      DropDownOpened="OnFilterComboOpened" DropDownClosed="OnFilterComboClosed" MaxDropDownHeight="360" />
+                                            <StackPanel Orientation="Horizontal" Margin="2,2,0,0" Visibility="{Binding HasNote, Converter={StaticResource BoolToVis}}">
+                                                <TextBlock Text="{Binding Note}" FontSize="11" Foreground="{StaticResource AccentBrush}" VerticalAlignment="Center"
+                                                           ToolTip="Suggested by the smart converter: confirm it, or pick another country" />
+                                                <Button Content="✓ OK" Command="{Binding ConfirmCommand}" Style="{StaticResource GhostButton}" Padding="6,0" Margin="6,0,0,0" FontSize="11" />
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="Code" Width="70">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding Code}" FontFamily="{StaticResource MonoFont}" Foreground="{StaticResource SuccessBrush}" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Width="44">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <Button Content="✕" Style="{StaticResource GhostButton}" Margin="0" ToolTip="Delete this mapping"
+                                                Command="{Binding DataContext.DeleteCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                                                CommandParameter="{Binding}" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </DockPanel>
+            </Border>
+        </Border>
+        <!-- ===== Traitement en cours : progression + Annuler =====
+             Bloque l'écran dès le début (pas de double clic) mais n'apparaît qu'après 0,3 s : rien ne clignote pour les traitements courts. -->
+        <Border Grid.Row="0" Grid.RowSpan="3" Background="#B30E0F11">
+            <Border.Style>
+                <Style TargetType="Border">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                    <Setter Property="Opacity" Value="0" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsBusy}" Value="True">
+                            <Setter Property="Visibility" Value="Visible" />
+                            <Setter Property="Cursor" Value="Wait" />
+                            <DataTrigger.EnterActions>
+                                <BeginStoryboard x:Name="ShowBusy">
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetProperty="Opacity" To="1" BeginTime="0:0:0.3" Duration="0:0:0.15" />
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </DataTrigger.EnterActions>
+                            <DataTrigger.ExitActions>
+                                <RemoveStoryboard BeginStoryboardName="ShowBusy" />
+                            </DataTrigger.ExitActions>
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Border.Style>
+            <Border Style="{StaticResource Card}" Width="460" Padding="22,18" HorizontalAlignment="Center" VerticalAlignment="Center" Cursor="Arrow">
+                <StackPanel>
+                    <TextBlock Text="{Binding BusyTitle}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,0,0,4" />
+                    <DockPanel Margin="0,0,0,10">
+                        <TextBlock DockPanel.Dock="Right" Text="{Binding BusyPercentLabel}" Style="{StaticResource Dim}" Margin="12,0,0,0" />
+                        <TextBlock Text="{Binding BusyStep}" Style="{StaticResource Dim}" TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
+                    <ProgressBar Value="{Binding BusyPercent, Mode=OneWay}" Margin="0,0,0,16" />
+                    <Button Content="Cancel" Command="{Binding CancelCommand}" HorizontalAlignment="Right" Margin="0" />
+                </StackPanel>
+            </Border>
+        </Border>
+    </Grid>
+</Window>
