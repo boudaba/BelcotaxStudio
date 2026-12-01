@@ -1184,6 +1184,8 @@ public sealed class LineViewModel
     public bool HasWarnings => !Line.HasErrors && Line.Warnings.Count > 0;
     public bool IsOk => !Line.HasErrors && Line.Warnings.Count == 0;
     public string Status => Line.HasErrors ? "✗" : Line.Warnings.Count > 0 ? "!" : "✓";
+    /// <summary>Tri de la colonne d'état : 0 = OK, 1 = avertissement, 2 = erreur (décroissant = erreurs d'abord).</summary>
+    public int Severity => Line.HasErrors ? 2 : Line.Warnings.Count > 0 ? 1 : 0;
     public string FirstMessage => Line.Errors.FirstOrDefault() ?? Line.Warnings.FirstOrDefault() ?? "";
     public IEnumerable<string> Messages => Line.Errors.Select(e => "✗ " + e).Concat(Line.Warnings.Select(w => "⚠ " + w));
     public string Pretty => Line.Pretty;

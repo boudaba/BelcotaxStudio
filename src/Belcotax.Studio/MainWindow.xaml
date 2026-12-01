@@ -676,9 +676,9 @@
                                     <TextBlock Text="Generated lines" Style="{StaticResource H2}" Margin="0,4,12,0" />
                                     <ComboBox ItemsSource="{Binding FilterOptions}" SelectedItem="{Binding Filter}" Width="160" />
                                 </StackPanel>
-                                <DataGrid ItemsSource="{Binding Lines}" SelectedItem="{Binding Selected}" AutoGenerateColumns="False" IsReadOnly="True">
+                                <DataGrid ItemsSource="{Binding Lines}" SelectedItem="{Binding Selected}" AutoGenerateColumns="False" IsReadOnly="True" CanUserSortColumns="True">
                                     <DataGrid.Columns>
-                                        <DataGridTemplateColumn Width="30">
+                                        <DataGridTemplateColumn Header="✓" Width="44" SortMemberPath="Severity" CanUserSort="True">
                                             <DataGridTemplateColumn.CellTemplate>
                                                 <DataTemplate>
                                                     <TextBlock Text="{Binding Status}" FontWeight="Bold" HorizontalAlignment="Center">
@@ -703,7 +703,7 @@
                                         <DataGridTextColumn Header="Type" Binding="{Binding Title}" Width="190" />
                                         <DataGridTextColumn Header="Key (k)" Binding="{Binding Key}" Width="140" />
                                         <DataGridTextColumn Header="Origin" Binding="{Binding Origin}" Width="170" />
-                                        <DataGridTextColumn Header="Message" Binding="{Binding FirstMessage}" Width="*">
+                                        <DataGridTextColumn Header="Message" Binding="{Binding FirstMessage}" Width="*" MinWidth="120">
                                             <DataGridTextColumn.ElementStyle>
                                                 <Style TargetType="TextBlock">
                                                     <Setter Property="TextTrimming" Value="CharacterEllipsis" />
