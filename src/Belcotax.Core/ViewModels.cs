@@ -1795,6 +1795,7 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
     public bool ConfirmClose()
     {
         if (_directoryOpen) IsDirectoryOpen = false; // enregistre l'annuaire avant le reste
+        if (_rulesOpen) IsRulesOpen = false;
         _cts?.Cancel(); // traitement en cours : on l'arrête (un export annulé ne laisse pas de fichier partiel)
         SaveCurrent();
         Countries.Save();
@@ -2487,7 +2488,77 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
     // ---------- Anonymisation ----------
 
     // Un seul anonymiseur pour toute la session : mêmes valeurs fictives dans l'aperçu du mapping, l'onglet Aperçu et l'export
-    private readonly Anonymizer _anonymizer = new();
+    private readonly Anonymizer _anonymizer = new() { Rules = AnonymizationRules.Load() };
+
+    // ---------- Règles d'anonymisation (fenêtre « Rules… ») ----------
+
+    private bool _rulesOpen;
+
+    /// <summary>Règles en cours d'édition (les mêmes objets que l'anonymiseur : effet immédiat).</summary>
+    public ObservableCollection<AnonRule> AnonRules { get; } = new();
+
+    public IReadOnlyList<string> AnonTargets { get; } = new[] { "any", "person", "contact", "organisation", "fiche" };
+    public IReadOnlyList<Option<AnonAction>> AnonActions { get; } = new[]
+    {
+        new Option<AnonAction>(AnonAction.Keep, "Keep (real value)"),
+        new Option<AnonAction>(AnonAction.Fake, "Fake (valid)"),
+        new Option<AnonAction>(AnonAction.Fixed, "Fixed value"),
+        new Option<AnonAction>(AnonAction.RandomNumber, "Random number"),
+        new Option<AnonAction>(AnonAction.RandomText, "Random text (pattern)"),
+        new Option<AnonAction>(AnonAction.Remove, "Remove")
+    };
+
+    public bool IsRulesOpen
+    {
+        get => _rulesOpen;
+        set
+        {
+            if (_rulesOpen == value) return;
+            _rulesOpen = value;
+            if (value)
+            {
+                AnonRules.Clear();
+                foreach (var r in _anonymizer.Rules) AnonRules.Add(r);
+            }
+            else ApplyRules();
+            OnPropertyChanged();
+        }
+    }
+
+    public RelayCommand OpenRulesCommand => _openRules ??= new RelayCommand(() => IsRulesOpen = true);
+    public RelayCommand CloseRulesCommand => _closeRules ??= new RelayCommand(() => IsRulesOpen = false);
+    public RelayCommand AddRuleCommand => _addRule ??= new RelayCommand(() => AnonRules.Insert(0, new AnonRule { Target = "organisation", Zone = "n.*", Action = AnonAction.RandomText, Value = "Company ####" }));
+    public RelayCommand DeleteRuleCommand => _deleteRule ??= new RelayCommand(p => { if (p is AnonRule r) AnonRules.Remove(r); });
+    public RelayCommand MoveRuleUpCommand => _ruleUp ??= new RelayCommand(p => MoveRule(p as AnonRule, -1));
+    public RelayCommand MoveRuleDownCommand => _ruleDown ??= new RelayCommand(p => MoveRule(p as AnonRule, +1));
+    public RelayCommand ResetRulesCommand => _resetRules ??= new RelayCommand(() =>
+    {
+        if (!Dialogs.Confirm("Replace your anonymization rules with the default ones?")) return;
+        AnonRules.Clear();
+        foreach (var r in AnonymizationRules.Defaults()) AnonRules.Add(r);
+    });
+    private RelayCommand? _openRules, _closeRules, _addRule, _deleteRule, _ruleUp, _ruleDown, _resetRules;
+
+    private void MoveRule(AnonRule? r, int delta)
+    {
+        if (r is null) return;
+        var i = AnonRules.IndexOf(r);
+        var j = i + delta;
+        if (i < 0 || j < 0 || j >= AnonRules.Count) return;
+        AnonRules.Move(i, j);
+    }
+
+    /// <summary>Enregistre les règles et rafraîchit les aperçus (et la Preview si l'anonymisation est active).</summary>
+    public void ApplyRules()
+    {
+        _anonymizer.Rules = AnonRules.ToList();
+        try { AnonymizationRules.Save(_anonymizer.Rules); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Status = $"Could not save the anonymization rules: {ex.Message}"; }
+        if (!_anonymize) return;
+        _selectedResource?.RefreshPreview();
+        _selectedFiche?.RefreshPreview();
+        if (_tab == 3 && _format != null) _lastCommand = Guard(() => GenerateAsync());
+    }
     private bool _anonymize;
 
     /// <summary>

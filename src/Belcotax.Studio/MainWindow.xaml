@@ -618,6 +618,13 @@
                             </Border.Style>
                             <DockPanel>
                                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <!-- Anonymisation : à côté de Generate, avec ses règles -->
+                                    <CheckBox Content="🕶 Anonymize" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,6,0"
+                                              IsChecked="{Binding DataContext.Anonymize, RelativeSource={RelativeSource AncestorType=Window}}"
+                                              ToolTip="Replace the data of persons, contacts and organisations with fictitious values (see Rules…) in the mapping preview, this preview and the export. For tests or sharing only: never send an anonymized file to the SPF." />
+                                    <Button Content="Rules…" Style="{StaticResource GhostButton}" Margin="0,0,12,0"
+                                            Command="{Binding DataContext.OpenRulesCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                            ToolTip="Choose what is anonymized and how: keep, fixed value, random number, random text, fake valid value, remove" />
                                     <Button Content="↻ Generate" Command="{Binding DataContext.GenerateCommand, RelativeSource={RelativeSource AncestorType=Window}}" ToolTip="F5" />
                                     <Button Content="Validate a .jsonl…" Command="{Binding DataContext.ValidateFileCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                             ToolTip="Check an existing file (produced by this program or by payroll software)" />
@@ -628,15 +635,8 @@
                                 <StackPanel VerticalAlignment="Center">
                                     <TextBlock Text="{Binding Verdict}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" />
                                     <TextBlock Text="{Binding Counts}" Style="{StaticResource Dim}" Margin="0,3,0,0" />
-                                    <!-- Anonymisation : aperçu et export avec des données fictives (tests, partage) -->
-                                    <WrapPanel Margin="0,8,0,0">
-                                        <CheckBox Content="🕶 Anonymize personal data" VerticalAlignment="Center" FontWeight="SemiBold"
-                                                  IsChecked="{Binding DataContext.Anonymize, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                  ToolTip="Persons and contacts get fictitious but valid data (names, national numbers, birth dates, street, e-mails, phones) in the mapping preview, this preview and the export. Amounts, postal codes, cities and organisations are kept. For tests or sharing only: never send an anonymized file to the SPF." />
-                                        <TextBlock Text="Anonymized — for tests or sharing only, do not send to the SPF" Foreground="{StaticResource WarningBrush}"
-                                                   VerticalAlignment="Center" Margin="12,0,0,0" FontSize="11.5"
-                                                   Visibility="{Binding DataContext.Anonymize, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />
-                                    </WrapPanel>
+                                    <TextBlock Text="🕶 Anonymized — for tests or sharing only, do not send to the SPF" Foreground="{StaticResource WarningBrush}" Margin="0,4,0,0" FontSize="11.5"
+                                               Visibility="{Binding DataContext.Anonymize, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />
                                     <!-- Options d'export : découpage des gros envois -->
                                     <WrapPanel Margin="0,8,0,0">
                                         <CheckBox Content="Resources and fiches in separate files" VerticalAlignment="Center"
@@ -977,6 +977,94 @@
                                        Visibility="{Binding NoSelectedEntry, Converter={StaticResource BoolToVis}}" />
                         </Grid>
                     </Grid>
+                </DockPanel>
+            </Border>
+        </Border>
+
+        <!-- ===== Règles d'anonymisation ===== -->
+        <Border Grid.Row="0" Grid.RowSpan="3" Background="#CC0E0F11" Visibility="{Binding IsRulesOpen, Converter={StaticResource BoolToVis}}">
+            <Border Style="{StaticResource Card}" Margin="60,40" MaxWidth="1150" Padding="22">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                        <Button DockPanel.Dock="Right" Content="Close" Command="{Binding CloseRulesCommand}" Style="{StaticResource AccentButton}" Margin="0" IsCancel="True" />
+                        <TextBlock Text="🕶 Anonymization rules" Style="{StaticResource H1}" />
+                    </DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Style="{StaticResource Dim}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,10"
+                               Text="Rules are applied from top to bottom: the first enabled rule that matches a zone wins (no rule = real value kept). Zone: a code or path, several separated by ; and * as wildcard (a.*, n.*, 20*, *). The same original value always gives the same result during the session. Keys (k) always get unique fictitious values and references (b, d, c) are never changed, so fiches stay linked." />
+                    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,10">
+                        <Button Content="+ Add a rule" Command="{Binding AddRuleCommand}" Style="{StaticResource AccentButton}" />
+                        <Button Content="Reset to defaults" Command="{Binding ResetRulesCommand}" Style="{StaticResource GhostButton}" />
+                    </StackPanel>
+                    <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource Dim}" FontSize="11.5" TextWrapping="Wrap" Margin="0,10,0,0"
+                               Text="Actions — Keep: real value · Fake (valid): fictitious value accepted by the SPF (national / company numbers with a correct check, e-mail, phone, names, street…) · Fixed value: the same value everywhere · Random number: between Min and Max, with the given decimals · Random text: pattern where # = digit, A = letter, a = lowercase letter, ? = letter or digit (e.g. ANON-####) · Remove: zone left out." />
+                    <DataGrid ItemsSource="{Binding AnonRules}" AutoGenerateColumns="False" CanUserSortColumns="False" CanUserAddRows="False">
+                        <DataGrid.Columns>
+                            <DataGridTemplateColumn Header="On" Width="44">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate><CheckBox IsChecked="{Binding Enabled, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" /></DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="Line type" Width="140">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <ComboBox ItemsSource="{Binding DataContext.AnonTargets, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                                                  SelectedItem="{Binding Target, UpdateSourceTrigger=PropertyChanged}" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="Zone(s)" Width="230">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <TextBox Text="{Binding Zone, UpdateSourceTrigger=PropertyChanged}" Tag="e.g. n.*; i.cbein" FontFamily="{StaticResource MonoFont}" FontSize="12" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="Action" Width="180">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <ComboBox ItemsSource="{Binding DataContext.AnonActions, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                                                  SelectedValuePath="Value" DisplayMemberPath="Label" SelectedValue="{Binding Action, UpdateSourceTrigger=PropertyChanged}" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="Value / pattern" Width="*" MinWidth="140">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <TextBox Text="{Binding Value, UpdateSourceTrigger=PropertyChanged}" Tag="Fixed value, or pattern (ANON-####)" FontFamily="{StaticResource MonoFont}" FontSize="12" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="Min" Width="80">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate><TextBox Text="{Binding Min, UpdateSourceTrigger=LostFocus, TargetNullValue=''}" Tag="0" /></DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="Max" Width="80">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate><TextBox Text="{Binding Max, UpdateSourceTrigger=LostFocus, TargetNullValue=''}" Tag="1000" /></DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="Decimals" Width="76">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate><TextBox Text="{Binding Decimals, UpdateSourceTrigger=LostFocus}" /></DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Width="96">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Orientation="Horizontal">
+                                            <Button Content="▲" Style="{StaticResource GhostButton}" Margin="0" Padding="6,2" ToolTip="Move up (higher priority)"
+                                                    Command="{Binding DataContext.MoveRuleUpCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}" CommandParameter="{Binding}" />
+                                            <Button Content="▼" Style="{StaticResource GhostButton}" Margin="0" Padding="6,2" ToolTip="Move down"
+                                                    Command="{Binding DataContext.MoveRuleDownCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}" CommandParameter="{Binding}" />
+                                            <Button Style="{StaticResource BinButton}" ToolTip="Delete this rule"
+                                                    Command="{Binding DataContext.DeleteRuleCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}" CommandParameter="{Binding}" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
                 </DockPanel>
             </Border>
         </Border>

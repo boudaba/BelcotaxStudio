@@ -910,7 +910,7 @@ public sealed class Generator
         if (raw is null) return (null, null);
         var map = ValueConverter.ParseValueMap(fm.ValueMap);
         var (node, err) = ValueConverter.Convert(raw, field, fm.DateFormat, map.Count > 0 ? map : null);
-        if (err is null && node != null && Anonymizer != null && kind is LineKind k) node = Anonymizer.Field(k, field.Path, node);
+        if (err is null && node != null && Anonymizer != null && kind is LineKind k && !field.IsReference) node = Anonymizer.Field(k, field.Path, node);
         return (node, err);
     }
 
@@ -1737,8 +1737,68 @@ public sealed class Anonymizer
 
     public Anonymizer(byte[]? salt = null) => _salt = salt ?? System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
 
+    /// <summary>Règles appliquées dans l'ordre (la première qui correspond gagne). Par défaut : AnonymizationRules.Defaults().</summary>
+    public List<AnonRule> Rules { get; set; } = AnonymizationRules.Defaults();
+
     public string Notice =>
-        "Anonymized: names, national numbers, birth dates, addresses, e-mails and phones of persons and contacts are replaced by fictitious values — for tests or sharing only, do not send this file to the SPF";
+        "Anonymized with your anonymization rules — fictitious values, for tests or sharing only: do not send this file to the SPF";
+
+    /// <summary>Remplaçant de la valeur d'une zone selon la première règle active qui correspond (sinon : inchangée).</summary>
+    public JsonNode? Field(LineKind kind, string path, JsonNode value)
+    {
+        var rule = Rules.FirstOrDefault(r => r.Matches(kind, path));
+        if (rule is null || rule.Action == AnonAction.Keep) return value;
+        // Clé : toujours fictive mais unique (une valeur fixe fusionnerait toutes les ressources)
+        if (path == "k") return rule.Action == AnonAction.Remove ? value : BuiltIn(kind, path, value);
+        var original = value is JsonArray arr ? string.Join(" ", arr.Select(x => x?.ToString())) : value.ToString();
+        switch (rule.Action)
+        {
+            case AnonAction.Remove: return null;
+            case AnonAction.Fake: return BuiltIn(kind, path, value);
+            case AnonAction.Fixed:
+                return Shape(value, rule.Value ?? "");
+            case AnonAction.RandomNumber:
+            {
+                var min = rule.Min ?? 0m;
+                var max = rule.Max ?? 1000m;
+                if (max < min) (min, max) = (max, min);
+                var dec = Math.Clamp(rule.Decimals, 0, 6);
+                var factor = (decimal)Math.Pow(10, dec);
+                var steps = (long)Math.Floor((max - min) * factor) + 1;
+                var n = min + Number($"num:{path}", original) % Math.Max(1, steps) / factor;
+                n = Math.Round(n, dec);
+                return value is JsonValue jv && jv.TryGetValue<string>(out _) ? JsonValue.Create(n.ToString(CultureInfo.InvariantCulture)) : JsonValue.Create(n);
+            }
+            case AnonAction.RandomText:
+                return Shape(value, Pattern(rule.Value is { Length: > 0 } pat ? pat : "ANON-####", path, original));
+            default: return value;
+        }
+    }
+
+    /// <summary>Garde la forme de la valeur d'origine : tableau (prénoms…) ou texte.</summary>
+    private static JsonNode Shape(JsonNode original, string text) =>
+        original is JsonArray ? new JsonArray(JsonValue.Create(text)) : JsonValue.Create(text);
+
+    /// <summary>Motif : # = chiffre, A = lettre majuscule, a = lettre minuscule, ? = lettre ou chiffre ; le reste est recopié.</summary>
+    private string Pattern(string pattern, string scope, string original)
+    {
+        var bytes = Hash("pat:" + scope + ":" + pattern, original);
+        var sb = new StringBuilder();
+        var i = 0;
+        foreach (var c in pattern)
+        {
+            var b = bytes[i++ % bytes.Length];
+            sb.Append(c switch
+            {
+                '#' => (char)('0' + b % 10),
+                'A' => (char)('A' + b % 26),
+                'a' => (char)('a' + b % 26),
+                '?' => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[b % 32],
+                _ => c
+            });
+        }
+        return sb.ToString();
+    }
 
     private static readonly string[] FirstNames =
     {
@@ -1746,26 +1806,25 @@ public sealed class Anonymizer
         "Eden", "Sacha", "Morgan", "Maxime", "Ariel", "Andrea", "Kim", "Jules", "Louison", "Mika"
     };
 
-    /// <summary>Remplaçant de la valeur d'une zone, ou la valeur elle-même si la zone n'est pas personnelle.</summary>
-    public JsonNode? Field(LineKind kind, string path, JsonNode value)
+    /// <summary>
+    /// Valeurs fictives mais valides pour le SPF (action « Fake ») : n° national et BCE au bon modulo 97,
+    /// e-mail, téléphone, prénoms, noms, adresse, nom d'organisation, clés uniques.
+    /// </summary>
+    private JsonNode? BuiltIn(LineKind kind, string path, JsonNode value)
     {
-        if (kind is not (LineKind.Person or LineKind.Contact)) return value;
+        if (path == "k")
+            return Text(value, v => (kind switch { LineKind.Person => "P-", LineKind.Contact => "C-", LineKind.Organisation => "O-", _ => "F-" }) + Code(path, v, 8));
+        if (path.StartsWith("n.")) return Text(value, v => "Company " + Code(path, v, 4)); // nom d'organisation (n.fr, n.nl…)
         switch (path)
         {
-            case "k": return Text(value, v => (kind == LineKind.Person ? "P-" : "C-") + Code(path, v, 8));
             case "fn": return Each(value, v => FirstNames[Number(path, v) % FirstNames.Length]);
             case "ln": return Each(value, v => "ANON-" + Code(path, v, 4));
         }
-        if (kind == LineKind.Contact)
-            return path switch
-            {
-                "e" => Text(value, v => $"anon.{Code(path, v, 6).ToLowerInvariant()}@example.com"),
-                "p.m" => Text(value, v => "+32470" + Digits(path, v, 6)),
-                "p.l" => Text(value, v => "+3220" + Digits(path, v, 6)),
-                _ => value
-            };
         return path switch
         {
+            "e" => Text(value, v => $"anon.{Code(path, v, 6).ToLowerInvariant()}@example.com"),
+            "p.m" => Text(value, v => "+32470" + Digits(path, v, 6)),
+            "p.l" => Text(value, v => "+3220" + Digits(path, v, 6)),
             "i.ssin" => Text(value, FakeSsin),
             "i.cbein" => Text(value, FakeCbe),
             "i.tin" => Text(value, v => "ANON" + Code(path, v, 8)),
@@ -1850,4 +1909,94 @@ public sealed class Anonymizer
 
     private string Digits(string scope, string value, int length) =>
         (Number(scope, value) % (long)Math.Pow(10, length)).ToString(new string('0', length));
+}
+
+// ===================== Règles d'anonymisation =====================
+
+public enum AnonAction
+{
+    /// <summary>Garder la vraie valeur.</summary>
+    Keep,
+    /// <summary>Valeur fictive mais valide pour le SPF (n° national, BCE, e-mail, téléphone, noms…).</summary>
+    Fake,
+    /// <summary>Valeur par défaut, la même pour toutes les lignes.</summary>
+    Fixed,
+    /// <summary>Nombre aléatoire entre Min et Max, avec Decimals décimales.</summary>
+    RandomNumber,
+    /// <summary>Texte aléatoire selon un motif (# chiffre, A lettre, ? lettre ou chiffre).</summary>
+    RandomText,
+    /// <summary>Zone retirée du fichier.</summary>
+    Remove
+}
+
+/// <summary>
+/// Une règle : pour un type de ligne (person, contact, organisation, fiche ou any) et une zone (jokers * acceptés :
+/// « a.* », « 20* », « * »), l'action à appliquer. Une même valeur d'origine donne toujours le même résultat
+/// pendant la session (valeurs « aléatoires » stables : doublons et liens conservés).
+/// </summary>
+public sealed class AnonRule
+{
+    public bool Enabled { get; set; } = true;
+    /// <summary>person, contact, organisation, fiche ou any.</summary>
+    public string Target { get; set; } = "any";
+    public string Zone { get; set; } = "*";
+    public AnonAction Action { get; set; } = AnonAction.Fake;
+    /// <summary>Valeur fixe (Fixed) ou motif (RandomText).</summary>
+    public string? Value { get; set; }
+    public decimal? Min { get; set; }
+    public decimal? Max { get; set; }
+    public int Decimals { get; set; } = 2;
+
+    public bool Matches(LineKind kind, string path)
+    {
+        if (!Enabled) return false;
+        var target = (Target ?? "any").Trim().ToLowerInvariant();
+        var kindOk = target switch
+        {
+            "any" or "" => true,
+            "person" => kind == LineKind.Person,
+            "contact" => kind == LineKind.Contact,
+            "organisation" or "organization" => kind == LineKind.Organisation,
+            "fiche" => kind == LineKind.Fiche,
+            _ => false
+        };
+        if (!kindOk) return false;
+        return (Zone ?? "").Split(new[] { ';', ',' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Any(z => System.Text.RegularExpressions.Regex.IsMatch(path, "^" + System.Text.RegularExpressions.Regex.Escape(z).Replace("\\*", ".*") + "$",
+                                                                    System.Text.RegularExpressions.RegexOptions.IgnoreCase));
+    }
+}
+
+/// <summary>Règles d'anonymisation enregistrées dans Data\anonymization.json (communes à tous les types de fiche).</summary>
+public static class AnonymizationRules
+{
+    public static string FilePath => Path.Combine(AppFolders.Data, "anonymization.json");
+
+    /// <summary>Règles par défaut : personnes, contacts et organisations reçoivent des données fictives valides ; montants gardés.</summary>
+    public static List<AnonRule> Defaults() => new()
+    {
+        new() { Target = "person", Zone = "k; fn; ln; i.ssin; i.tin; i.cbein; bd; bp; a.s; a.n", Action = AnonAction.Fake },
+        new() { Target = "person", Zone = "a.b", Action = AnonAction.Remove },
+        new() { Target = "contact", Zone = "k; fn; ln; e; p.m; p.l", Action = AnonAction.Fake },
+        new() { Target = "organisation", Zone = "k; n.*; i.cbein; a.s; a.n", Action = AnonAction.Fake },
+        new() { Target = "organisation", Zone = "a.b", Action = AnonAction.Remove },
+        new() { Target = "fiche", Zone = "*", Action = AnonAction.Keep, Enabled = true }
+    };
+
+    public static List<AnonRule> Load()
+    {
+        try
+        {
+            if (File.Exists(FilePath) && JsonSerializer.Deserialize<List<AnonRule>>(File.ReadAllText(FilePath), Profile.JsonOptions) is { } list)
+                return list;
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { }
+        return Defaults();
+    }
+
+    public static void Save(List<AnonRule> rules)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+        File.WriteAllText(FilePath, JsonSerializer.Serialize(rules, Profile.JsonOptions));
+    }
 }

@@ -194,10 +194,13 @@ Console.WriteLine("\n== Anonymisation ==");
     var rf = real.Lines.First(l => l.Kind == LineKind.Fiche).Json.DeepClone().AsObject();
     var af = anon.Lines.First(l => l.Kind == LineKind.Fiche).Json.DeepClone().AsObject();
     Check(af["c"]!.ToString().StartsWith("C-") && anon.Lines.Any(l => l.Kind == LineKind.Contact && l.Key == af["c"]!.ToString()), "contact anonymisé, fiche toujours liée");
-    foreach (var x in new[] { "b", "c" }) { rf.Remove(x); af.Remove(x); }
-    Check(JsonNode.DeepEquals(rf, af), "fiches : montants et zones identiques (seules les références au bénéficiaire et au contact changent)");
-    Check(anon.Lines.Where(l => l.Kind == LineKind.Organisation).Select(l => l.Compact).SequenceEqual(real.Lines.Where(l => l.Kind == LineKind.Organisation).Select(l => l.Compact)),
-          "débiteur (organisation) inchangé");
+    foreach (var x in new[] { "b", "c", "d" }) { rf.Remove(x); af.Remove(x); }
+    Check(JsonNode.DeepEquals(rf, af), "fiches : montants et zones identiques (seules les références changent)");
+    var ao = anon.Lines.First(l => l.Kind == LineKind.Organisation);
+    var ro = real.Lines.First(l => l.Kind == LineKind.Organisation);
+    string OrgName(GeneratedLine l) => (l.Json["n"] as JsonObject)?.Select(kv => kv.Value?.ToString()).FirstOrDefault() ?? "";
+    Check(OrgName(ao).StartsWith("Company ") && OrgName(ao) != OrgName(ro) && ao.Key!.StartsWith("O-") && anon.Lines.First(l => l.Kind == LineKind.Fiche).Json["d"]!.ToString() == ao.Key,
+          $"organisation anonymisée aussi ({OrgName(ro)} → {OrgName(ao)}), fiche toujours liée");
     var pv = vm.Resources.First(r => r.Kind == LineKind.Person);
     vm.SelectedResource = pv;
     Check(pv.PreviewJson.Contains("ANON-") && !pv.PreviewJson.Contains("Martin") && F(pv, "ln").Preview.Contains("ANON-"), "aperçu du mapping anonymisé aussi");
@@ -237,6 +240,42 @@ Console.WriteLine("\n== Zones obligatoires dans un groupe (adresse) ==");
     country.Mode = MappingMode.Constant; country.Value = "150";
     Check(!org.Summary.Contains("missing required: a.l") && country.RequiredMark == "●", "pays rempli : plus manquant");
     vm.RemoveResourceCommand.Execute(org);
+}
+
+Console.WriteLine("\n== Règles d'anonymisation ==");
+{
+    vm.Anonymize = true;
+    vm.IsRulesOpen = true;
+    Check(vm.AnonRules.Count == AnonymizationRules.Defaults().Count, $"règles par défaut : {vm.AnonRules.Count}");
+    // Garder le vrai nom du débiteur, montants aléatoires, rue fixe
+    vm.AnonRules.Insert(0, new AnonRule { Target = "organisation", Zone = "n.*", Action = AnonAction.Keep });
+    vm.AnonRules.Insert(0, new AnonRule { Target = "fiche", Zone = "20*; 21*", Action = AnonAction.RandomNumber, Min = 100, Max = 200, Decimals = 2 });
+    vm.AnonRules.Insert(0, new AnonRule { Target = "person", Zone = "a.s", Action = AnonAction.Fixed, Value = "Rue du Test" });
+    vm.AnonRules.Insert(0, new AnonRule { Target = "person", Zone = "ln", Action = AnonAction.RandomText, Value = "NOM-AA##" });
+    vm.AddRuleCommand.Execute(null);
+    vm.DeleteRuleCommand.Execute(vm.AnonRules[0]);
+    vm.MoveRuleDownCommand.Execute(vm.AnonRules[0]); vm.MoveRuleUpCommand.Execute(vm.AnonRules[1]);
+    vm.IsRulesOpen = false;
+    Check(File.Exists(AnonymizationRules.FilePath), "règles enregistrées dans Data\\anonymization.json");
+    var g = vm.GenerateAsync().Result!;
+    var org = g.Lines.First(l => l.Kind == LineKind.Organisation);
+    var per = g.Lines.First(l => l.Kind == LineKind.Person);
+    var fi = g.Lines.First(l => l.Kind == LineKind.Fiche);
+    Check(!org.Json["n"]!["fr"]!.ToString().StartsWith("Company"), "Keep : vrai nom de l'organisation gardé → " + org.Json["n"]!["fr"]);
+    Check(per.Json["a"]!["s"]!.ToString() == "Rue du Test", "Fixed : rue = Rue du Test");
+    var ln = per.Json["ln"]![0]!.ToString();
+    Check(System.Text.RegularExpressions.Regex.IsMatch(ln, "^NOM-[A-Z]{2}[0-9]{2}$"), "Random text NOM-AA## → " + ln);
+    var amounts = fi.Json.Where(kv => kv.Key.StartsWith("20") && kv.Value?.GetValueKind() == System.Text.Json.JsonValueKind.Number).Select(kv => (decimal)kv.Value!).ToList();
+    Check(amounts.Count > 0 && amounts.All(a => a >= 100 && a <= 200 && a == Math.Round(a, 2)), "Random number 100–200 : " + string.Join(", ", amounts));
+    Check(vm.GenerateAsync().Result!.ToJsonl() == g.ToJsonl(), "valeurs stables d'une génération à l'autre");
+    Check(per.Key!.StartsWith("P-") && fi.Json["b"]!.ToString() == g.Lines.First(l => l.Kind == LineKind.Person).Key, "clés et références toujours cohérentes");
+    var again = new MainViewModel(dlg);
+    again.IsRulesOpen = true;
+    Check(again.AnonRules.Count == AnonymizationRules.Defaults().Count + 4 && again.AnonRules[0].Value == "NOM-AA##", "règles relues au redémarrage");
+    again.ResetRulesCommand.Execute(null);
+    again.IsRulesOpen = false;
+    vm.IsRulesOpen = true; vm.ResetRulesCommand.Execute(null); vm.IsRulesOpen = false;
+    vm.Anonymize = false;
 }
 
 Console.WriteLine("\n== Ressources partagées entre types de fiche ==");
