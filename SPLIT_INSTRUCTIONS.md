@@ -34,7 +34,7 @@ dotnet tests/Belcotax.Tests/bin/Debug/net8.0/Belcotax.Tests.dll src/Belcotax.Stu
 ```
 
 - La dernière ligne doit être **`Tous les tests sont passés.`** et le code de sortie doit valoir 0.
-- Comptez les vérifications réussies : `… | grep -c "  ✓"`. Le nombre ne doit **jamais diminuer** par rapport à celui d'avant le découpage, qui était de **156** au moment d'écrire ces lignes.
+- Comptez les vérifications réussies : `… | grep -c "  ✓"`. Le nombre ne doit **jamais diminuer** par rapport à celui d'avant le découpage, qui était de **158** au moment d'écrire ces lignes.
 - Les tests écrivent des réglages dans le dossier de l'utilisateur. Pour partir d'un état vierge sous Linux : `HOME=$(mktemp -d) dotnet tests/…`.
 - Les lignes `✗` *sans* le mot `ÉCHEC` sont normales : ce sont des erreurs volontaires présentes dans les données d'exemple.
 

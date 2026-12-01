@@ -627,6 +627,20 @@ Console.WriteLine("\n== Source Excel : la feuille choisie reste sélectionnée a
     sv.HeaderRow = 1;
     Check(sv.Sheet == other, "changement de ligne d'en-têtes : feuille conservée");
 }
+Console.WriteLine("\n== Source ouverte dans Excel : lecture seule partagée ==");
+{
+    var opened = Path.Combine(outDir, "ouvert-dans-excel.xlsx");
+    File.Copy(Path.Combine(examples, "paie-2026.xlsx"), opened, true);
+    var before = File.ReadAllBytes(opened);
+    // Comme Excel : fichier ouvert en lecture/écriture, les autres programmes peuvent seulement lire
+    using (var excel = new FileStream(opened, FileMode.Open, FileAccess.ReadWrite, FileShare.Read))
+    {
+        var openedSrc = LoadedSource.Load(new SourceDefinition { Path = opened, Kind = SourceKind.Excel, Sheet = "Salariés", HeaderRow = 3 });
+        Check(openedSrc.DataRows.Count > 0, $"classeur ouvert ailleurs : lu ({openedSrc.DataRows.Count} lignes)");
+    }
+    Check(File.ReadAllBytes(opened).SequenceEqual(before), "fichier source jamais modifié par l'application");
+}
+
 Console.WriteLine("\n== Fenêtre : taille et position retenues ==");
 {
     vm.SaveWindow(new WindowBounds(120, 80, 1280, 760, true));
