@@ -71,6 +71,8 @@ Un pays inconnu est signalé (« add it in Country codes ») : ajoutez la valeur
 
 ## Structure
 
+> Le code est volontairement regroupé dans peu de fichiers. Pour le répartir en fichiers plus petits sans changer le comportement, suivez [SPLIT_INSTRUCTIONS.md](SPLIT_INSTRUCTIONS.md) (à donner tel quel à une IA ou à un développeur).
+
 ```
 src/Belcotax.Core/            bibliothèque .NET 8, sans WPF (testable partout)
     Schemas.cs                schémas du SPF : chargement, validation, règles Belcotax, catalogue des zones
