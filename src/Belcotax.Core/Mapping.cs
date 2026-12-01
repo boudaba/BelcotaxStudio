@@ -915,7 +915,8 @@ public sealed class Generator
     /// Valeur finale d'une zone, telle qu'elle sera écrite dans le JSON.
     /// <paramref name="kind"/> : type de ligne, pour l'anonymisation des données personnelles (personne, contact).
     /// </summary>
-    public (JsonNode? Node, string? Error) Evaluate(FieldMapping fm, TargetField field, RowContext ctx, LineKind? kind = null)
+    /// <param name="owner">Ressource (ou fiche) qui produit la ligne : règles d'anonymisation propres à cette ressource.</param>
+    public (JsonNode? Node, string? Error) Evaluate(FieldMapping fm, TargetField field, RowContext ctx, LineKind? kind = null, Guid? owner = null)
     {
         if (fm.Mode is MappingMode.Resource or MappingMode.Lookup) return (null, null);
         var raw = EvaluateRaw(fm, ctx, out var error);
@@ -923,7 +924,7 @@ public sealed class Generator
         if (raw is null) return (null, null);
         var map = ValueConverter.ParseValueMap(fm.ValueMap);
         var (node, err) = ValueConverter.Convert(raw, field, fm.DateFormat, map.Count > 0 ? map : null);
-        if (err is null && node != null && Anonymizer != null && kind is LineKind k && !field.IsReference) node = Anonymizer.Field(k, field.Path, node);
+        if (err is null && node != null && Anonymizer != null && kind is LineKind k && !field.IsReference) node = Anonymizer.Field(k, field.Path, node, owner);
         return (node, err);
     }
 
@@ -1077,7 +1078,7 @@ public sealed class Generator
             }
             else
             {
-                var (n, err) = Evaluate(fm, field, ctx, ts.Kind);
+                var (n, err) = Evaluate(fm, field, ctx, ts.Kind, m.Id);
                 if (err != null) { errors.Add($"{label}: {err}{Where(fm)}"); continue; }
                 node = n;
             }
@@ -1769,10 +1770,14 @@ public sealed class Anonymizer
     public string Notice =>
         "Anonymized with your anonymization rules — fictitious values, for tests or sharing only: do not send this file to the SPF";
 
-    /// <summary>Remplaçant de la valeur d'une zone selon la première règle active qui correspond (sinon : inchangée).</summary>
-    public JsonNode? Field(LineKind kind, string path, JsonNode value)
+    /// <summary>
+    /// Remplaçant de la valeur d'une zone : d'abord les règles de la ressource <paramref name="owner"/>, puis les règles
+    /// générales ; dans chaque groupe, la première règle active qui correspond gagne (aucune : valeur inchangée).
+    /// </summary>
+    public JsonNode? Field(LineKind kind, string path, JsonNode value, Guid? owner = null)
     {
-        var rule = Rules.FirstOrDefault(r => r.Matches(kind, path));
+        var rule = (owner is Guid ownerId ? Rules.FirstOrDefault(r => r.ResourceId == ownerId && r.Matches(kind, path)) : null)
+                   ?? Rules.FirstOrDefault(r => r.ResourceId is null && r.Matches(kind, path));
         if (rule is null || rule.Action == AnonAction.Keep) return value;
         // Clé : toujours fictive mais unique (une valeur fixe fusionnerait toutes les ressources)
         if (path == "k") return rule.Action == AnonAction.Remove ? value : BuiltIn(kind, path, value);
@@ -1973,9 +1978,27 @@ public enum AnonAction
 /// « a.* », « 20* », « * »), l'action à appliquer. Une même valeur d'origine donne toujours le même résultat
 /// pendant la session (valeurs « aléatoires » stables : doublons et liens conservés).
 /// </summary>
-public sealed class AnonRule
+public sealed class AnonRule : ObservableObject
 {
+    private Guid? _resourceId;
+    private string? _resourceName;
+
     public bool Enabled { get; set; } = true;
+    /// <summary>Ressource visée (null = toutes) : ses règles passent avant les règles générales.</summary>
+    public Guid? ResourceId
+    {
+        get => _resourceId;
+        set { if (SetProperty(ref _resourceId, value)) OnPropertyChanged(nameof(Group)); }
+    }
+    /// <summary>Nom affiché du groupe (titre de la ressource au moment du choix).</summary>
+    public string? ResourceName
+    {
+        get => _resourceName;
+        set { if (SetProperty(ref _resourceName, value)) OnPropertyChanged(nameof(Group)); }
+    }
+    /// <summary>En-tête de groupe dans la fenêtre des règles.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string Group => ResourceId is null ? "All resources" : $"Resource: {ResourceName ?? "?"}";
     /// <summary>person, contact, organisation, fiche ou any.</summary>
     public string Target { get; set; } = "any";
     public string Zone { get; set; } = "*";

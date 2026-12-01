@@ -1001,18 +1001,48 @@
                         <TextBlock Text="🕶 Anonymization rules" Style="{StaticResource H1}" />
                     </DockPanel>
                     <TextBlock DockPanel.Dock="Top" Style="{StaticResource Dim}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,10"
-                               Text="Rules are applied from top to bottom: the first enabled rule that matches a zone wins (no rule = real value kept). Zone: a code or path, several separated by ; and * as wildcard (a.*, n.*, 20*, *). The same original value always gives the same result during the session. Keys (k) always get unique fictitious values and references (b, d, c) are never changed, so fiches stay linked." />
+                               Text="Rules are grouped by resource. For a zone, the rules of its resource are tried first, then the rules for all resources; in each group the first enabled rule that matches wins (no rule = real value kept). Zone: a code or path, several separated by ; and * as wildcard (a.*, n.*, 20*, *). The same original value always gives the same result during the session. Keys (k) always get unique fictitious values and references (b, d, c) are never changed, so fiches stay linked." />
                     <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,10">
                         <Button Content="+ Add a rule" Command="{Binding AddRuleCommand}" Style="{StaticResource AccentButton}" />
                         <Button Content="Reset to defaults" Command="{Binding ResetRulesCommand}" Style="{StaticResource GhostButton}" />
                     </StackPanel>
                     <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource Dim}" FontSize="11.5" TextWrapping="Wrap" Margin="0,10,0,0"
                                Text="Actions — Keep: real value · Fake (valid): fictitious value accepted by the SPF (national / company numbers with a correct check, e-mail, phone, names, street…) · Fixed value: the same value everywhere · Random number: between Min and Max, with the given decimals · Random near value: the real amount ± the given % (realistic amounts) · Random text: pattern where # = digit, A = letter, a = lowercase letter, ? = letter or digit (e.g. ANON-####) · Remove: zone left out." />
-                    <DataGrid ItemsSource="{Binding AnonRules}" AutoGenerateColumns="False" CanUserSortColumns="False" CanUserAddRows="False">
+                    <!-- Règles regroupées par ressource (les règles d'une ressource passent avant les règles générales) -->
+                    <Grid>
+                    <Grid.Resources>
+                        <CollectionViewSource x:Key="RulesByResource" Source="{Binding AnonRules}" IsLiveGroupingRequested="True">
+                            <CollectionViewSource.LiveGroupingProperties>
+                                <sys:String xmlns:sys="clr-namespace:System;assembly=mscorlib">Group</sys:String>
+                            </CollectionViewSource.LiveGroupingProperties>
+                            <CollectionViewSource.GroupDescriptions>
+                                <PropertyGroupDescription PropertyName="Group" />
+                            </CollectionViewSource.GroupDescriptions>
+                        </CollectionViewSource>
+                    </Grid.Resources>
+                    <DataGrid ItemsSource="{Binding Source={StaticResource RulesByResource}}" AutoGenerateColumns="False" CanUserSortColumns="False" CanUserAddRows="False">
+                        <DataGrid.GroupStyle>
+                            <GroupStyle>
+                                <GroupStyle.HeaderTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Foreground="{StaticResource AccentBrush}" Margin="6,10,0,4" />
+                                    </DataTemplate>
+                                </GroupStyle.HeaderTemplate>
+                            </GroupStyle>
+                        </DataGrid.GroupStyle>
                         <DataGrid.Columns>
                             <DataGridTemplateColumn Header="On" Width="44">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate><CheckBox IsChecked="{Binding Enabled, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" /></DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="Resource" Width="190">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <ComboBox ItemsSource="{Binding DataContext.AnonResourceOptions, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                                                  SelectedValuePath="Value" DisplayMemberPath="Label" SelectedValue="{Binding ResourceId, UpdateSourceTrigger=PropertyChanged}"
+                                                  ToolTip="Rules of a resource are applied before the rules for all resources" />
+                                    </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
                             <DataGridTemplateColumn Header="Line type" Width="140">
@@ -1082,6 +1112,7 @@
                             </DataGridTemplateColumn>
                         </DataGrid.Columns>
                     </DataGrid>
+                    </Grid>
                 </DockPanel>
             </Border>
         </Border>

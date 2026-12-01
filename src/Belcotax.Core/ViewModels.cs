@@ -662,7 +662,7 @@ public sealed class FieldViewModel : ObservableObject
             HasPreviewError = entry is null;
             return;
         }
-        var (node, error) = gen.Evaluate(Model, Field, ctx, _parent.Kind);
+        var (node, error) = gen.Evaluate(Model, Field, ctx, _parent.Kind, _parent.Model.Id);
         if (error != null) { Preview = error; HasPreviewError = true; return; }
         HasPreviewError = false;
         Preview = node is null ? "(empty)" : node.ToJsonString(Generator.CompactJson);
@@ -1106,7 +1106,7 @@ public sealed class MappingViewModel : ObservableObject
                     node = gen.LookupEntry(f.Model, f.Field, ctx, out _) is { } entry
                         ? _main.DirectoryKeyPreview(entry) ?? $"<{entry.Name}>"
                         : null;
-                else node = gen.Evaluate(f.Model, f.Field, ctx, _target.Kind).Node;
+                else node = gen.Evaluate(f.Model, f.Field, ctx, _target.Kind, Model.Id).Node;
                 if (node != null) SetPath(obj, f.Field.Path, node);
             }
             return obj.ToJsonString(Generator.PrettyJson);
@@ -2561,8 +2561,10 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
             _rulesOpen = value;
             if (value)
             {
+                RefreshRuleResources();
                 AnonRules.Clear();
-                foreach (var r in _anonymizer.Rules) AnonRules.Add(r);
+                // Groupes : règles des ressources d'abord (elles passent avant), puis les règles générales
+                foreach (var r in _anonymizer.Rules.OrderBy(r => r.ResourceId is null ? 1 : 0)) AddRuleRow(r);
             }
             else ApplyRules();
             OnPropertyChanged();
@@ -2571,7 +2573,36 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
 
     public RelayCommand OpenRulesCommand => _openRules ??= new RelayCommand(() => IsRulesOpen = true);
     public RelayCommand CloseRulesCommand => _closeRules ??= new RelayCommand(() => IsRulesOpen = false);
-    public RelayCommand AddRuleCommand => _addRule ??= new RelayCommand(() => AnonRules.Insert(0, new AnonRule { Target = "organisation", Zone = "n.*", Action = AnonAction.RandomText, Value = "Company ####" }));
+    /// <summary>« All resources » + les ressources du type de fiche + les entrées de l'annuaire.</summary>
+    public ObservableCollection<Option<Guid?>> AnonResourceOptions { get; } = new();
+
+    private void RefreshRuleResources()
+    {
+        AnonResourceOptions.Clear();
+        AnonResourceOptions.Add(new Option<Guid?>(null, "All resources"));
+        foreach (var r in _profile.Resources) AnonResourceOptions.Add(new Option<Guid?>(r.Id, r.Name));
+        foreach (var e in _shared.Items.Where(e => _profile.Resources.All(r => r.Id != e.Id))) AnonResourceOptions.Add(new Option<Guid?>(e.Id, $"🏢 {e.Name}"));
+    }
+
+    private void AddRuleRow(AnonRule r, int? at = null)
+    {
+        // Choix de la ressource : le nom du groupe suit
+        r.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(AnonRule.ResourceId))
+                r.ResourceName = AnonResourceOptions.FirstOrDefault(o => o.Value == r.ResourceId)?.Label.Replace("🏢 ", "");
+        };
+        if (at is int i) AnonRules.Insert(i, r); else AnonRules.Add(r);
+    }
+
+    /// <summary>Nouvelle règle, pour la ressource sélectionnée dans l'onglet Resources si elle existe.</summary>
+    public RelayCommand AddRuleCommand => _addRule ??= new RelayCommand(p =>
+    {
+        var res = p as Guid? ?? null;
+        var rule = new AnonRule { Target = "any", Zone = "", Action = AnonAction.Fake, ResourceId = res };
+        rule.ResourceName = AnonResourceOptions.FirstOrDefault(o => o.Value == res)?.Label.Replace("🏢 ", "");
+        AddRuleRow(rule, 0);
+    });
     public RelayCommand DeleteRuleCommand => _deleteRule ??= new RelayCommand(p => { if (p is AnonRule r) AnonRules.Remove(r); });
     public RelayCommand MoveRuleUpCommand => _ruleUp ??= new RelayCommand(p => MoveRule(p as AnonRule, -1));
     public RelayCommand MoveRuleDownCommand => _ruleDown ??= new RelayCommand(p => MoveRule(p as AnonRule, +1));
@@ -2579,7 +2610,7 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
     {
         if (!Dialogs.Confirm("Replace your anonymization rules with the default ones?")) return;
         AnonRules.Clear();
-        foreach (var r in AnonymizationRules.Defaults()) AnonRules.Add(r);
+        foreach (var r in AnonymizationRules.Defaults()) AddRuleRow(r);
     });
     private RelayCommand? _openRules, _closeRules, _addRule, _deleteRule, _ruleUp, _ruleDown, _resetRules;
 
@@ -2673,7 +2704,7 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
         var ctx = rm.Scope == ResourceScope.Fixed
             ? new RowContext(Sources.FirstOrDefault(s => s.Definition.Id == rm.SourceId)?.Loaded, null, 1)
             : ficheCtx;
-        return gen.Evaluate(km, keyField, ctx, _catalog?.Find(rm.S)?.Kind).Node;
+        return gen.Evaluate(km, keyField, ctx, _catalog?.Find(rm.S)?.Kind, rm.Id).Node;
     }
 
     /// <summary>Clé (k) d'une entrée de l'annuaire, telle qu'elle sera écrite (anonymisée si besoin).</summary>
@@ -2682,7 +2713,7 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
         var gen = CreateGenerator();
         var keyField = _catalog?.Find(entry.S)?.Fields.FirstOrDefault(f => f.IsKey);
         if (gen is null || keyField is null || !entry.Fields.TryGetValue("k", out var km)) return null;
-        return gen.Evaluate(km, keyField, new RowContext(null, null, 1), _catalog?.Find(entry.S)?.Kind).Node;
+        return gen.Evaluate(km, keyField, new RowContext(null, null, 1), _catalog?.Find(entry.S)?.Kind, entry.Id).Node;
     }
 
     /// <summary>

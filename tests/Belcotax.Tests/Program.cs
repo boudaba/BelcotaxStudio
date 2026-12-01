@@ -282,6 +282,27 @@ Console.WriteLine("\n== Règles d'anonymisation ==");
     again.ResetRulesCommand.Execute(null);
     again.IsRulesOpen = false;
     vm.IsRulesOpen = true; vm.ResetRulesCommand.Execute(null); vm.IsRulesOpen = false;
+
+    // Règles regroupées par ressource : le débiteur garde son nom, les autres organisations restent anonymisées
+    var debtorVm = vm.Resources.First(r => r.Kind == LineKind.Organisation);
+    vm.IsRulesOpen = true;
+    Check(vm.AnonResourceOptions[0].Label == "All resources" && vm.AnonResourceOptions.Any(o => o.Value == debtorVm.Model.Id), "liste des ressources pour les règles");
+    vm.AddRuleCommand.Execute(null);
+    var own = vm.AnonRules[0];
+    own.Target = "organisation"; own.Zone = "n.*"; own.Action = AnonAction.Keep;
+    own.ResourceId = debtorVm.Model.Id;
+    Check(own.ResourceName == debtorVm.Name && own.Group == $"Resource: {debtorVm.Name}", "groupe de la règle : " + own.Group);
+    vm.IsRulesOpen = false;
+    var gr = vm.GenerateAsync().Result!;
+    var debtorLine = gr.Lines.First(l => l.Kind == LineKind.Organisation);
+    Check(!((debtorLine.Json["n"] as JsonObject)?.First().Value?.ToString() ?? "").StartsWith("Company"), "règle de la ressource Debtor : nom gardé (avant les règles générales)");
+    var anonOther = new Anonymizer { Rules = vm.AnonRules.ToList() };
+    Check(anonOther.Field(LineKind.Organisation, "n.fr", JsonValue.Create("Client SA"), Guid.NewGuid())!.ToString().StartsWith("Company"), "autre organisation : toujours anonymisée");
+    var reread = new MainViewModel(dlg);
+    reread.IsRulesOpen = true;
+    Check(reread.AnonRules.Any(r => r.ResourceId == debtorVm.Model.Id && r.ResourceName == debtorVm.Name), "ressource de la règle enregistrée");
+    reread.IsRulesOpen = false;
+    vm.IsRulesOpen = true; vm.ResetRulesCommand.Execute(null); vm.IsRulesOpen = false;
     vm.Anonymize = false;
 }
 
