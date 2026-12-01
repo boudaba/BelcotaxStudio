@@ -2533,12 +2533,19 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
     // Un seul anonymiseur pour toute la session : mêmes valeurs fictives dans l'aperçu du mapping, l'onglet Aperçu et l'export
     private readonly Anonymizer _anonymizer = new() { Rules = AnonymizationRules.Load() };
 
-    // ---------- Règles d'anonymisation (fenêtre « Rules… ») ----------
+    // ---------- Règles d'anonymisation (fenêtre « Rules… » : un onglet par ressource) ----------
 
     private bool _rulesOpen;
+    private RuleGroupViewModel? _selectedRuleGroup;
 
-    /// <summary>Règles en cours d'édition (les mêmes objets que l'anonymiseur : effet immédiat).</summary>
-    public ObservableCollection<AnonRule> AnonRules { get; } = new();
+    /// <summary>Onglets : « All resources », puis chaque ressource du type de fiche, puis les entrées de l'annuaire.</summary>
+    public ObservableCollection<RuleGroupViewModel> RuleGroups { get; } = new();
+
+    public RuleGroupViewModel? SelectedRuleGroup
+    {
+        get => _selectedRuleGroup;
+        set => SetProperty(ref _selectedRuleGroup, value);
+    }
 
     public IReadOnlyList<string> AnonTargets { get; } = new[] { "any", "person", "contact", "organisation", "fiche" };
     public IReadOnlyList<Option<AnonAction>> AnonActions { get; } = new[]
@@ -2559,13 +2566,7 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
         {
             if (_rulesOpen == value) return;
             _rulesOpen = value;
-            if (value)
-            {
-                RefreshRuleResources();
-                AnonRules.Clear();
-                // Groupes : règles des ressources d'abord (elles passent avant), puis les règles générales
-                foreach (var r in _anonymizer.Rules.OrderBy(r => r.ResourceId is null ? 1 : 0)) AddRuleRow(r);
-            }
+            if (value) BuildRuleGroups(_anonymizer.Rules);
             else ApplyRules();
             OnPropertyChanged();
         }
@@ -2573,60 +2574,50 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
 
     public RelayCommand OpenRulesCommand => _openRules ??= new RelayCommand(() => IsRulesOpen = true);
     public RelayCommand CloseRulesCommand => _closeRules ??= new RelayCommand(() => IsRulesOpen = false);
-    /// <summary>« All resources » + les ressources du type de fiche + les entrées de l'annuaire.</summary>
-    public ObservableCollection<Option<Guid?>> AnonResourceOptions { get; } = new();
-
-    private void RefreshRuleResources()
-    {
-        AnonResourceOptions.Clear();
-        AnonResourceOptions.Add(new Option<Guid?>(null, "All resources"));
-        foreach (var r in _profile.Resources) AnonResourceOptions.Add(new Option<Guid?>(r.Id, r.Name));
-        foreach (var e in _shared.Items.Where(e => _profile.Resources.All(r => r.Id != e.Id))) AnonResourceOptions.Add(new Option<Guid?>(e.Id, $"🏢 {e.Name}"));
-    }
-
-    private void AddRuleRow(AnonRule r, int? at = null)
-    {
-        // Choix de la ressource : le nom du groupe suit
-        r.PropertyChanged += (_, e) =>
-        {
-            if (e.PropertyName == nameof(AnonRule.ResourceId))
-                r.ResourceName = AnonResourceOptions.FirstOrDefault(o => o.Value == r.ResourceId)?.Label.Replace("🏢 ", "");
-        };
-        if (at is int i) AnonRules.Insert(i, r); else AnonRules.Add(r);
-    }
-
-    /// <summary>Nouvelle règle, pour la ressource sélectionnée dans l'onglet Resources si elle existe.</summary>
-    public RelayCommand AddRuleCommand => _addRule ??= new RelayCommand(p =>
-    {
-        var res = p as Guid? ?? null;
-        var rule = new AnonRule { Target = "any", Zone = "", Action = AnonAction.Fake, ResourceId = res };
-        rule.ResourceName = AnonResourceOptions.FirstOrDefault(o => o.Value == res)?.Label.Replace("🏢 ", "");
-        AddRuleRow(rule, 0);
-    });
-    public RelayCommand DeleteRuleCommand => _deleteRule ??= new RelayCommand(p => { if (p is AnonRule r) AnonRules.Remove(r); });
-    public RelayCommand MoveRuleUpCommand => _ruleUp ??= new RelayCommand(p => MoveRule(p as AnonRule, -1));
-    public RelayCommand MoveRuleDownCommand => _ruleDown ??= new RelayCommand(p => MoveRule(p as AnonRule, +1));
     public RelayCommand ResetRulesCommand => _resetRules ??= new RelayCommand(() =>
     {
-        if (!Dialogs.Confirm("Replace your anonymization rules with the default ones?")) return;
-        AnonRules.Clear();
-        foreach (var r in AnonymizationRules.Defaults()) AddRuleRow(r);
+        if (!Dialogs.Confirm("Replace all your anonymization rules (every tab) with the default ones?")) return;
+        BuildRuleGroups(AnonymizationRules.Defaults());
     });
-    private RelayCommand? _openRules, _closeRules, _addRule, _deleteRule, _ruleUp, _ruleDown, _resetRules;
+    private RelayCommand? _openRules, _closeRules, _resetRules;
 
-    private void MoveRule(AnonRule? r, int delta)
+    private void BuildRuleGroups(IEnumerable<AnonRule> rules)
     {
-        if (r is null) return;
-        var i = AnonRules.IndexOf(r);
-        var j = i + delta;
-        if (i < 0 || j < 0 || j >= AnonRules.Count) return;
-        AnonRules.Move(i, j);
+        var list = rules.ToList();
+        RuleGroups.Clear();
+        RuleGroups.Add(new RuleGroupViewModel(null, "All resources", "any", "Rules for every resource (applied after the rules of the resource itself)",
+                                              list.Where(r => r.ResourceId is null)));
+        string KindOf(ResourceMapping r) => _catalog?.Find(r.S)?.Kind switch
+        {
+            LineKind.Person => "person", LineKind.Contact => "contact", LineKind.Organisation => "organisation", _ => "any"
+        };
+        foreach (var r in _profile.Resources)
+            RuleGroups.Add(new RuleGroupViewModel(r.Id, r.Name, KindOf(r), $"Rules for \"{r.Name}\" only ({KindOf(r)})", list.Where(x => x.ResourceId == r.Id)));
+        foreach (var f in _profile.Fiches)
+            RuleGroups.Add(new RuleGroupViewModel(f.Id, "📄 " + f.Name, "fiche", $"Rules for the zones of the fiche \"{f.Name}\" (amounts…)", list.Where(x => x.ResourceId == f.Id)));
+        foreach (var e in _shared.Items.Where(e => _profile.Resources.All(r => r.Id != e.Id)))
+            RuleGroups.Add(new RuleGroupViewModel(e.Id, "🏢 " + e.Name, KindOf(e), $"Rules for the Directory entry \"{e.Name}\" only", list.Where(x => x.ResourceId == e.Id)));
+        // Règles d'une ressource d'un autre type de fiche : gardées dans un onglet à part
+        foreach (var orphan in list.Where(x => x.ResourceId is Guid id && RuleGroups.All(g => g.ResourceId != id)).GroupBy(x => x.ResourceId))
+            RuleGroups.Add(new RuleGroupViewModel(orphan.Key, orphan.First().ResourceName ?? "Other resource", "any",
+                                                  "Resource of another certificate type: these rules apply there", orphan));
+        SelectedRuleGroup = RuleGroups.FirstOrDefault();
+    }
+
+    /// <summary>Toutes les règles, dans l'ordre d'évaluation : celles des ressources d'abord, puis les règles générales.</summary>
+    public List<AnonRule> CollectRules()
+    {
+        var result = new List<AnonRule>();
+        foreach (var g in RuleGroups.Where(g => g.ResourceId != null))
+            foreach (var r in g.Rules) { r.ResourceId = g.ResourceId; r.ResourceName = g.Title.Replace("🏢 ", "").Replace("📄 ", ""); result.Add(r); }
+        foreach (var r in RuleGroups.Where(g => g.ResourceId is null).SelectMany(g => g.Rules)) { r.ResourceId = null; r.ResourceName = null; result.Add(r); }
+        return result;
     }
 
     /// <summary>Enregistre les règles et rafraîchit les aperçus (et la Preview si l'anonymisation est active).</summary>
     public void ApplyRules()
     {
-        _anonymizer.Rules = AnonRules.ToList();
+        _anonymizer.Rules = CollectRules();
         try { AnonymizationRules.Save(_anonymizer.Rules); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Status = $"Could not save the anonymization rules: {ex.Message}"; }
         if (!_anonymize) return;
@@ -2796,6 +2787,49 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
         {
             Dialogs.Error($"Could not export:\n{ex.Message}");
         }
+    }
+}
+
+// ===================== Règles d'anonymisation : un onglet par ressource =====================
+
+/// <summary>Onglet de la fenêtre des règles : les règles d'une ressource (ou « All resources »).</summary>
+public sealed class RuleGroupViewModel : ObservableObject
+{
+    public Guid? ResourceId { get; }
+    public string Title { get; }
+    public string Hint { get; }
+    /// <summary>Type de ligne proposé pour une nouvelle règle (person, contact, organisation…).</summary>
+    public string DefaultTarget { get; }
+    public ObservableCollection<AnonRule> Rules { get; }
+
+    public RuleGroupViewModel(Guid? resourceId, string title, string defaultTarget, string hint, IEnumerable<AnonRule> rules)
+    {
+        ResourceId = resourceId;
+        Title = title;
+        DefaultTarget = defaultTarget;
+        Hint = hint;
+        Rules = new ObservableCollection<AnonRule>(rules);
+        Rules.CollectionChanged += (_, _) => OnPropertyChanged(nameof(Header));
+        AddCommand = new RelayCommand(() => Rules.Insert(0, new AnonRule { Target = DefaultTarget, Zone = "", Action = ResourceId is null ? AnonAction.Fake : AnonAction.Keep }));
+        DeleteCommand = new RelayCommand(p => { if (p is AnonRule r) Rules.Remove(r); });
+        UpCommand = new RelayCommand(p => Move(p as AnonRule, -1));
+        DownCommand = new RelayCommand(p => Move(p as AnonRule, +1));
+    }
+
+    /// <summary>Titre de l'onglet avec le nombre de règles : « Debtor (2) ».</summary>
+    public string Header => Rules.Count == 0 ? Title : $"{Title} ({Rules.Count})";
+
+    public RelayCommand AddCommand { get; }
+    public RelayCommand DeleteCommand { get; }
+    public RelayCommand UpCommand { get; }
+    public RelayCommand DownCommand { get; }
+
+    private void Move(AnonRule? r, int delta)
+    {
+        if (r is null) return;
+        var i = Rules.IndexOf(r);
+        var j = i + delta;
+        if (i >= 0 && j >= 0 && j < Rules.Count) Rules.Move(i, j);
     }
 }
 
