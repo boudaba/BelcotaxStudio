@@ -690,6 +690,9 @@
                                 <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,8">
                                     <TextBlock Text="Generated lines" Style="{StaticResource H2}" Margin="0,4,12,0" />
                                     <ComboBox ItemsSource="{Binding FilterOptions}" SelectedItem="{Binding Filter}" Width="160" />
+                                    <TextBox Text="{Binding Search, UpdateSourceTrigger=PropertyChanged, Delay=250}" Width="260" Margin="10,0,0,0" Tag="🔍 Search a name, value, key, code…"
+                                             ToolTip="Shows the lines that contain the text (not case or accent sensitive). Several words: all must be in the line." />
+                                    <TextBlock Text="{Binding ShownCount}" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="10,0,0,0" />
                                 </StackPanel>
                                 <DataGrid ItemsSource="{Binding Lines}" SelectedItem="{Binding Selected}" AutoGenerateColumns="False" IsReadOnly="True" CanUserSortColumns="True">
                                     <DataGrid.Columns>

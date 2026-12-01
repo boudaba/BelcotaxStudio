@@ -1226,6 +1226,17 @@ public sealed class PreviewViewModel : ObservableObject
 
     public string Filter { get => _filter; set { if (SetProperty(ref _filter, value)) Fill(); } }
 
+    private string _search = "";
+
+    /// <summary>
+    /// Recherche dans les lignes générées (nom, valeur, clé, code, origine, message…), sans tenir compte des majuscules
+    /// ni des accents ; plusieurs mots = tous doivent être présents dans la ligne.
+    /// </summary>
+    public string Search { get => _search; set { if (SetProperty(ref _search, value ?? "")) Fill(); } }
+
+    /// <summary>« 12 of 340 lines » quand un filtre ou une recherche est actif.</summary>
+    public string ShownCount => _result is null ? "" : Lines.Count == _result.Lines.Count ? $"{Lines.Count} lines" : $"{Lines.Count} of {_result.Lines.Count} lines";
+
     public LineViewModel? Selected
     {
         get => _selected;
@@ -1275,7 +1286,15 @@ public sealed class PreviewViewModel : ObservableObject
             "Resources" => q.Where(l => l.Kind != LineKind.Fiche),
             _ => q
         };
+        var words = ValueConverter.Normalize(_search).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length > 0)
+            q = q.Where(l =>
+            {
+                var text = ValueConverter.Normalize($"{l.Index} {l.Title} {l.Key} {l.Origin} {l.Compact} {string.Join(" ", l.Errors)} {string.Join(" ", l.Warnings)}");
+                return words.All(text.Contains);
+            });
         foreach (var l in q) Lines.Add(new LineViewModel(l));
+        OnPropertyChanged(nameof(ShownCount));
         Selected = Lines.FirstOrDefault(l => l.Index == keep) ?? Lines.FirstOrDefault(l => l.HasErrors) ?? Lines.FirstOrDefault();
     }
 }

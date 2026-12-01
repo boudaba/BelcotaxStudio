@@ -404,6 +404,26 @@ Console.WriteLine("\n== Export limité aux N premières fiches ==");
 }
 static HashSet<string> StringValuesOf(GeneratedLine l) => l.Json.Select(kv => kv.Value?.ToString() ?? "").ToHashSet();
 
+Console.WriteLine("\n== Recherche dans la Preview ==");
+{
+    vm.SelectedTab = 3; vm.WhenIdle().Wait();
+    var pv = vm.Preview;
+    pv.Filter = "All";
+    var total = pv.Lines.Count;
+    pv.Search = "martin";
+    Check(pv.Lines.Count >= 1 && pv.Lines.Count < total && pv.Lines.All(l => l.Line.Compact.Contains("Martin") || l.Line.Compact.Contains("martin")), $"« martin » : {pv.ShownCount}");
+    pv.Search = "SCHAERBEEK";
+    Check(pv.Lines.Count >= 1, "majuscules ignorées : " + pv.ShownCount);
+    pv.Search = "schaerbéek";
+    Check(pv.Lines.Count >= 1, "accents ignorés : " + pv.ShownCount);
+    pv.Search = "martin 1030";
+    Check(pv.Lines.Count >= 1 && pv.Lines.All(l => l.Line.Compact.Contains("1030")), "plusieurs mots (tous présents) : " + pv.ShownCount);
+    pv.Search = "introuvable-xyz";
+    Check(pv.Lines.Count == 0 && pv.ShownCount == $"0 of {total} lines", "rien trouvé : " + pv.ShownCount);
+    pv.Search = "";
+    Check(pv.Lines.Count == total && pv.ShownCount == $"{total} lines", "recherche vide : tout");
+}
+
 Console.WriteLine("\n== Ressources partagées entre types de fiche ==");
 {
     var debtor = vm.Resources.First(r => r.Model.Name == "Debtor");
