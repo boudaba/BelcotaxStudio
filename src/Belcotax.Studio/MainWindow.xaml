@@ -1066,7 +1066,11 @@
                                             </DataGridTemplateColumn>
                                             <DataGridTemplateColumn Header="Zone(s)" Width="210">
                                                 <DataGridTemplateColumn.CellTemplate>
-                                                    <DataTemplate><TextBox Text="{Binding Zone, UpdateSourceTrigger=PropertyChanged}" Tag="e.g. n.*; i.cbein; 2060" FontFamily="{StaticResource MonoFont}" FontSize="12" /></DataTemplate>
+                                                    <DataTemplate><ComboBox IsEditable="True" Text="{Binding Zone, UpdateSourceTrigger=PropertyChanged}"
+                                                                  ItemsSource="{Binding DataContext.ZoneOptions, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                                                                  DisplayMemberPath="Label" TextSearch.TextPath="Value" IsTextSearchEnabled="True" MaxDropDownHeight="420"
+                                                                  FontFamily="{StaticResource MonoFont}" FontSize="12"
+                                                                  ToolTip="Choose a zone in the list, or type: several zones separated by ; and * as wildcard (n.*, a.*, 20*)" /></DataTemplate>
                                                 </DataGridTemplateColumn.CellTemplate>
                                             </DataGridTemplateColumn>
                                             <DataGridTemplateColumn Header="Action" Width="190">

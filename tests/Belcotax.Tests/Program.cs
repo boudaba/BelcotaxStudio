@@ -312,6 +312,9 @@ Console.WriteLine("\n== Règles d'anonymisation ==");
     vm.IsRulesOpen = true;
     var dTab = vm.RuleGroups.Single(g => g.ResourceId == debtorVm.Model.Id);
     var ficheTab = vm.RuleGroups.Single(g => g.Title.StartsWith("📄 Fiche "));
+    Check(dTab.ZoneOptions.Any(o => o.Value == "n.fr" && o.Label.StartsWith("n.fr — ")) && ficheTab.ZoneOptions.Any(o => o.Value == "2060")
+          && vm.RuleGroups[0].ZoneOptions.Select(o => o.Value).Distinct().Count() == vm.RuleGroups[0].ZoneOptions.Count,
+          $"liste des zones : Debtor {dTab.ZoneOptions.Count}, fiche {ficheTab.ZoneOptions.Count}, générales {vm.RuleGroups[0].ZoneOptions.Count} (ex. {ficheTab.ZoneOptions.First(o => o.Value == "2060").Label})");
     Check(dTab.CanToggle && dTab.IsAnonymized && !vm.RuleGroups[0].CanToggle && ficheTab.Title.Length < 25,
           $"case par élément ; fiche affichée par son code : « {ficheTab.Title} »");
     dTab.IsAnonymized = false;

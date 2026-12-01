@@ -2614,6 +2614,14 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
         foreach (var orphan in list.Where(x => x.ResourceId is Guid id && RuleGroups.All(g => g.ResourceId != id)).GroupBy(x => x.ResourceId))
             RuleGroups.Add(new RuleGroupViewModel(orphan.Key, orphan.First().ResourceName ?? "Other resource", "any",
                                                   "Resource of another certificate type: these rules apply there", orphan, "Other certificate type"));
+        // Zones proposées : celles de l'élément (non calculées) ; pour les règles générales, toutes, sans doublon
+        IReadOnlyList<Option<string>> ZonesOf(string s) => _catalog?.Find(s)?.Fields.Where(f => !f.ReadOnly)
+            .Select(f => new Option<string>(f.Path, $"{f.Path} — {f.Title}")).ToList() ?? new List<Option<string>>();
+        var bySchema = _profile.Resources.Concat<TargetMapping>(_profile.Fiches).Concat(_shared.Items)
+            .GroupBy(m => m.Id).ToDictionary(g => g.Key, g => g.First().S);
+        foreach (var g in RuleGroups)
+            g.ZoneOptions = g.ResourceId is Guid id && bySchema.TryGetValue(id, out var s) ? ZonesOf(s)
+                : bySchema.Values.Distinct().SelectMany(ZonesOf).GroupBy(o => o.Value).Select(x => x.First()).OrderBy(o => o.Value).ToList();
         SelectedRuleGroup = RuleGroups.FirstOrDefault();
     }
 
@@ -2820,6 +2828,9 @@ public sealed class RuleGroupViewModel : ObservableObject
     public ObservableCollection<AnonRule> Rules { get; }
 
     private bool _isAnonymized;
+
+    /// <summary>Zones proposées dans la liste « Zone(s) » : code + libellé (la saisie libre reste possible : n.*, a.s; a.n…).</summary>
+    public IReadOnlyList<Option<string>> ZoneOptions { get; set; } = Array.Empty<Option<string>>();
 
     public RuleGroupViewModel(Guid? resourceId, string title, string defaultTarget, string hint, IEnumerable<AnonRule> rules,
                               string kindLabel = "", bool isAnonymized = true)
