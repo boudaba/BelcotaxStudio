@@ -37,6 +37,7 @@ vm.FormatSearch = "281.10"; vm.Formats.Single().IsVisible = true;
 vm.FormatSearch = "281.50"; vm.Formats.Single().IsVisible = true;
 vm.FormatSearch = ""; vm.IsPreferencesOpen = false;
 // Écran principal : choix de l'attestation
+vm.WhenIdle().Wait(); // chargements de sources terminés (pas de fil d'interface dans les tests)
 vm.SelectedFormat = vm.FormatOptions.First();
 Check(vm.HasFormat && vm.WindowTitle.EndsWith("281.10") && vm.SelectedTab == 0, "281.10 choisi : nouvelle configuration, écran Source");
 vm.FormatFilter = "281.50";
@@ -115,9 +116,11 @@ Console.WriteLine($"Export : {File.Exists(dlg.NextSave)} ({File.ReadAllLines(dlg
 
 // Enregistrement automatique par format
 var jsonl10 = vm.Preview.Result!.ToJsonl();
+vm.WhenIdle().Wait(); // chargements de sources terminés (pas de fil d'interface dans les tests)
 vm.SelectedFormat = vm.FormatOptions.Last(); // 281.50 : la configuration 281.10 est enregistrée au passage
 Check(File.Exists(MainViewModel.ConfigPath("281.10")), "configuration 281.10 enregistrée automatiquement (281.10.json, toutes années)");
 Check(vm.WindowTitle.EndsWith("281.50") && vm.Sources.Count == 0 && vm.SelectedTab == 0, "281.50 : configuration vierge, écran Source");
+vm.WhenIdle().Wait(); // chargements de sources terminés (pas de fil d'interface dans les tests)
 vm.SelectedFormat = vm.FormatOptions.First();
 Check(vm.Sources.Count == 1 && vm.SelectedTab == 2, "retour sur 281.10 : source et mapping retrouvés, écran Mapping");
 Check(vm.GenerateAsync().Result!.ToJsonl() == jsonl10, "281.10 rechargé → même JSON Lines");
@@ -214,6 +217,7 @@ Console.WriteLine("\n== Ressources partagées entre types de fiche ==");
     var debtorId = debtor.Model.Id;
 
     // 281.50 (configuration existante) : ajout depuis la bibliothèque
+    vm.WhenIdle().Wait(); // chargements de sources terminés (pas de fil d'interface dans les tests)
     vm.SelectedFormat = vm.FormatOptions.First(f => f.Title == "281.50");
     vm.IsSharedPickerOpen = true;
     var item = vm.SharedLibrary.Single(i => i.Id == debtorId);
@@ -227,6 +231,7 @@ Console.WriteLine("\n== Ressources partagées entre types de fiche ==");
     Check(d50.SharedInfo.Contains("281.10") && d50.SharedInfo.Contains("281.50"), "utilisée dans 281.10 et 281.50");
 
     // Retour sur 281.10 : la modification faite dans 281.50 est appliquée, la source propre est gardée
+    vm.WhenIdle().Wait(); // chargements de sources terminés (pas de fil d'interface dans les tests)
     vm.SelectedFormat = vm.FormatOptions.First(f => f.Title == "281.10");
     var d10 = vm.Resources.First(r => r.Model.Id == debtorId);
     Check(d10.VisibleFields.First(f => f.Path == "n.fr").Value == "Exemple Nouveau Nom SRL", "281.10 : modification faite dans 281.50 reprise");
@@ -235,6 +240,7 @@ Console.WriteLine("\n== Ressources partagées entre types de fiche ==");
     Check(g.Lines.Any(l => l.Json["n"]?["fr"]?.ToString() == "Exemple Nouveau Nom SRL"), "JSON généré avec le nom partagé");
 
     // Nouvelle configuration : le débiteur partagé remplace le débiteur vierge et la fiche y est liée
+    vm.WhenIdle().Wait(); // chargements de sources terminés (pas de fil d'interface dans les tests)
     vm.SelectedFormat = vm.FormatOptions.First(f => f.Title == "281.50");
     vm.ResetFormatCommand.Execute(null);
     Check(vm.Resources.Any(r => r.Model.Id == debtorId) && !vm.Resources.Any(r => r.Model.Name == "Debtor")
@@ -242,6 +248,7 @@ Console.WriteLine("\n== Ressources partagées entre types de fiche ==");
           "nouvelle configuration : débiteur partagé repris et lié à la fiche");
 
     // Arrêter le partage dans 281.10 : copie propre, nouvel id, références de la fiche suivies
+    vm.WhenIdle().Wait(); // chargements de sources terminés (pas de fil d'interface dans les tests)
     vm.SelectedFormat = vm.FormatOptions.First(f => f.Title == "281.10");
     vm.SelectedResource = vm.Resources.First(r => r.Model.Id == debtorId);
     vm.ShareResourceCommand.Execute(null);
@@ -256,9 +263,11 @@ Console.WriteLine("\n== Ressources partagées entre types de fiche ==");
     vm.DeleteSharedResourceCommand.Execute(vm.SharedLibrary.Single(i => i.Id == debtorId));
     vm.IsSharedPickerOpen = false;
     Check(!vm.SharedLibrary.Any(), "bibliothèque vide");
+    vm.WhenIdle().Wait(); // chargements de sources terminés (pas de fil d'interface dans les tests)
     vm.SelectedFormat = vm.FormatOptions.First(f => f.Title == "281.50");
     var kept = vm.Resources.FirstOrDefault(r => r.Model.Id == debtorId);
     Check(kept != null && !kept.IsShared, "281.50 garde le débiteur, devenu propre à ce type");
+    vm.WhenIdle().Wait(); // chargements de sources terminés (pas de fil d'interface dans les tests)
     vm.SelectedFormat = vm.FormatOptions.First(f => f.Title == "281.10");
 }
 // ===== Excel : tableau en ligne 3, débiteur et contact lus dans la feuille « Paramètres » =====
@@ -375,6 +384,7 @@ Console.WriteLine("\n== Codes pays ==");
     Check(!ValueConverter.IsCountryField(code2092), "zone 2092 (même format) non traitée comme un pays");
 
     // Détection depuis la source : un bénéficiaire dont le pays n'est pas reconnu
+    vm.WhenIdle().Wait(); // chargements de sources terminés (pas de fil d'interface dans les tests)
     vm.SelectedFormat = vm.Catalog.Fiches.First(f => f.Title == "281.10");
     var persRes = vm.Resources.First(r => r.Model is ResourceMapping { Scope: ResourceScope.PerRow });
     var al = persRes.Model.Field("a.l"); var (oldMode, oldVal) = (al.Mode, al.Value);
@@ -435,6 +445,7 @@ Console.WriteLine("\n== Préférences ==");
     vm.FormatSearch = "281.10"; vm.Formats.Single().IsVisible = false; vm.FormatSearch = "";
     vm.IsPreferencesOpen = false;
     Check(vm.FormatOptions.Select(f => f.Title).SequenceEqual(new[] { "281.50", "281.10" }), "281.10 décoché mais ouvert : reste dans la liste tant qu'il est sélectionné");
+    vm.WhenIdle().Wait(); // chargements de sources terminés (pas de fil d'interface dans les tests)
     vm.SelectedFormat = vm.FormatOptions.First(f => f.Title == "281.50");
     Check(vm.FormatOptions.Select(f => f.Title).SequenceEqual(new[] { "281.50" }), "après changement : seul 281.50 est proposé : " + string.Join(", ", vm.FormatOptions.Select(f => f.Title)) + " / format=" + vm.SelectedFormat?.Title);
     dlg.ConfirmAnswer = true;
@@ -459,20 +470,28 @@ Console.WriteLine("\n== Année de revenus ==");
     if (File.Exists(y2027))
     {
         Check(vm.YearOptions.SequenceEqual(new[] { 2026 }) && vm.SelectedYear == 2026 && vm.YearText == "2026", "un seul zip : année 2026");
+        vm.WhenIdle().Wait(); // chargements de sources terminés (pas de fil d'interface dans les tests)
         vm.YearText = "20";
+        vm.WhenIdle().Wait(); // chargements de sources terminés (pas de fil d'interface dans les tests)
         Check(vm.SelectedYear == 2026 && vm.HasYearError, "saisie partielle « 20 » : année inchangée — " + vm.YearError);
+        vm.WhenIdle().Wait(); // chargements de sources terminés (pas de fil d'interface dans les tests)
         vm.YearText = "2027";
+        vm.WhenIdle().Wait(); // chargements de sources terminés (pas de fil d'interface dans les tests)
         Check(vm.SelectedYear == 2026 && vm.YearError!.Contains("No SPF schemas for income year 2027"), "2027 sans zip : refusé — " + vm.YearError);
+        vm.WhenIdle().Wait(); // chargements de sources terminés (pas de fil d'interface dans les tests)
         vm.YearText = "2026";
+        vm.WhenIdle().Wait(); // chargements de sources terminés (pas de fil d'interface dans les tests)
         Check(vm.SelectedYear == 2026 && !vm.HasYearError, "2026 retapé : message effacé");
         vm.LoadSchemas(new[] { zip, y2027 }, quiet: false);
         Check(vm.YearOptions.SequenceEqual(new[] { 2027, 2026 }) && vm.SelectedYear == 2026, $"deux zips : années {string.Join(", ", vm.YearOptions)}, sélection conservée ({vm.SelectedYear}) — {vm.SchemasLabel}");
         vm.IsPreferencesOpen = true; vm.CheckAllFormatsCommand.Execute(null); vm.IsPreferencesOpen = false;
         Check(vm.Formats.Count == 36, "préférences : 36 types (un par numéro de fiche, pas un par année)");
+        vm.WhenIdle().Wait(); // chargements de sources terminés (pas de fil d'interface dans les tests)
         vm.SelectedFormat = vm.FormatOptions.First(f => f.Title == "281.10");
         var before = vm.GenerateAsync().Result!;
         var srcCount = vm.Sources.Count;
         Check(before.Lines.Where(l => l.Kind == LineKind.Fiche).All(l => l.Json["$s"]!.ToString() == "urn:f:d:2026:10:2"), "2026 : fiches en urn:f:d:2026:10:2");
+        vm.WhenIdle().Wait(); // chargements de sources terminés (pas de fil d'interface dans les tests)
         vm.YearText = "2027"; // saisie dans la zone de texte
         var after = vm.GenerateAsync().Result!;
         Check(vm.SelectedFormat?.S == "urn:f:d:2027:10:2" && vm.Sources.Count == srcCount && vm.SelectedFiche!.Model.Fields.Count(f => f.Value.IsUsed) > 5,
@@ -486,10 +505,14 @@ Console.WriteLine("\n== Année de revenus ==");
         Check(vm.GenerateAsync().Result!.Lines.First(l => l.Kind == LineKind.Fiche).Key!.StartsWith("F-2027-"), "{#year} = 2027 dans la clé");
         keyField.Value = oldKey;
         // Type absent de l'année choisie
+        vm.WhenIdle().Wait(); // chargements de sources terminés (pas de fil d'interface dans les tests)
         vm.SelectedYear = 2026;
+        vm.WhenIdle().Wait(); // chargements de sources terminés (pas de fil d'interface dans les tests)
         vm.SelectedFormat = vm.FormatOptions.First(f => f.Title == "281.50");
+        vm.WhenIdle().Wait(); // chargements de sources terminés (pas de fil d'interface dans les tests)
         vm.SelectedYear = 2027;
         Check(vm.SelectedFormat is null && vm.Status.Contains("does not exist"), "281.50 en 2027 : " + vm.Status);
+        vm.WhenIdle().Wait(); // chargements de sources terminés (pas de fil d'interface dans les tests)
         vm.SelectedYear = 2026;
         var vmY = new MainViewModel(dlg); vmY.Start();
         Check(vmY.YearOptions.Count == 2 && vmY.SelectedYear == 2026, "redémarrage : les deux zips et l'année 2026 sont rechargés");
