@@ -41,7 +41,9 @@ public enum TransformKind
     FirstWord,
     AfterFirstWord,
     LastWord,
-    BeforeLastWord
+    BeforeLastWord,
+    /// <summary>Montant arrondi au centime (arrondi commercial : 0,005 → 0,01) ; le SPF n'accepte que 2 décimales.</summary>
+    Round2
 }
 
 public enum ResourceScope
@@ -255,6 +257,10 @@ public static class ValueConverter
             TransformKind.AfterFirstWord => string.Join(' ', words.Skip(1)),
             TransformKind.LastWord => words.LastOrDefault() ?? "",
             TransformKind.BeforeLastWord => string.Join(' ', words.SkipLast(1)),
+            // Valeur non numérique laissée telle quelle : la conversion la signalera
+            TransformKind.Round2 => ParseNumber(value) is decimal d
+                ? Math.Round(d, 2, MidpointRounding.AwayFromZero).ToString("0.00", CultureInfo.InvariantCulture)
+                : value,
             _ => value
         };
     }

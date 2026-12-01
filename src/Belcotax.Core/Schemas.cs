@@ -285,7 +285,7 @@ public sealed class SchemaValidator
             if (Num(s, "multipleOf") is double mo && mo > 0)
             {
                 var q = (decimal)d / (decimal)mo;
-                if (q != decimal.Truncate(q)) errs.Add(new(path, $"{d} must be a multiple of {mo} (e.g. max 2 decimals)", "multipleOf"));
+                if (q != decimal.Truncate(q)) errs.Add(new(path, mo == 0.01 ? $"{d} has more than 2 decimals: choose the transformation \"Round to 2 decimals\" in the mapping" : $"{d} must be a multiple of {mo}", "multipleOf"));
             }
         }
 

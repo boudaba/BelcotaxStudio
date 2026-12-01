@@ -563,7 +563,8 @@ public sealed class FieldViewModel : ObservableObject
         new Option<TransformKind>(TransformKind.FirstWord, "First word"),
         new Option<TransformKind>(TransformKind.AfterFirstWord, "After first word"),
         new Option<TransformKind>(TransformKind.LastWord, "Last word"),
-        new Option<TransformKind>(TransformKind.BeforeLastWord, "Before last word")
+        new Option<TransformKind>(TransformKind.BeforeLastWord, "Before last word"),
+        new Option<TransformKind>(TransformKind.Round2, "Round to 2 decimals")
     };
 
     public TransformKind Transform

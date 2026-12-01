@@ -206,6 +206,25 @@ Console.WriteLine("\n== Anonymisation ==");
     Check(vm.GenerateAsync().Result!.ToJsonl() == real.ToJsonl(), "décoché : données réelles");
 }
 
+Console.WriteLine("\n== Montants : arrondi au centime ==");
+{
+    Check(ValueConverter.ApplyTransform("25.3839392", TransformKind.Round2) == "25.38" && ValueConverter.ApplyTransform("25,3859", TransformKind.Round2) == "25.39"
+          && ValueConverter.ApplyTransform("0,005", TransformKind.Round2) == "0.01" && ValueConverter.ApplyTransform("1.234,5", TransformKind.Round2) == "1234.50"
+          && ValueConverter.ApplyTransform("abc", TransformKind.Round2) == "abc", "Round to 2 decimals : 25,3839392 → 25,38 ; 0,005 → 0,01 ; 1.234,5 → 1234,50");
+    var roundFiche = vm.SelectedFiche!;
+    var amount = roundFiche.VisibleFields.First(f => f.Field.Type == "number" && f.Field.MultipleOf == 0.01 && !f.Field.ReadOnly);
+    var (oldMode, oldValue, oldT) = (amount.Mode, amount.Value, amount.Transform);
+    amount.Mode = MappingMode.Constant;
+    amount.Value = "25,3839392";
+    var unrounded = vm.GenerateAsync().Result!;
+    var err = unrounded.Lines.SelectMany(l => l.Errors).FirstOrDefault(e => e.Contains("more than 2 decimals"));
+    Check(err != null, "sans arrondi : erreur claire → " + err);
+    amount.Transform = TransformKind.Round2;
+    Check(amount.Preview == "25.38", "avec « Round to 2 decimals » : " + amount.Preview);
+    Check(!vm.GenerateAsync().Result!.Lines.SelectMany(l => l.Errors).Any(e => e.Contains("2 decimals")), "plus d'erreur de décimales");
+    amount.Transform = oldT; amount.Mode = oldMode; amount.Value = oldValue;
+}
+
 Console.WriteLine("\n== Ressources partagées entre types de fiche ==");
 {
     var debtor = vm.Resources.First(r => r.Model.Name == "Debtor");
