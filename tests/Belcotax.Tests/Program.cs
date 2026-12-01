@@ -225,6 +225,20 @@ Console.WriteLine("\n== Montants : arrondi au centime ==");
     amount.Transform = oldT; amount.Mode = oldMode; amount.Value = oldValue;
 }
 
+Console.WriteLine("\n== Zones obligatoires dans un groupe (adresse) ==");
+{
+    vm.AddResourceCommand.Execute("organisation");
+    var org = vm.SelectedResource!;
+    var country = F(org, "a.l"); var street = F(org, "a.s");
+    foreach (var f in org.VisibleFields.Where(f => f.Path.StartsWith("a."))) f.Mode = MappingMode.None;
+    Check(country.Field.RequiredInParent && !country.Field.Required && country.RequiredMark == "", "adresse vide : pays non marqué");
+    street.Mode = MappingMode.Constant; street.Value = "Rue Haute";
+    Check(country.RequiredMark == "●" && org.Summary.Contains("a.l") && org.HasMissingRequired, "rue remplie : pays marqué obligatoire → " + org.Summary);
+    country.Mode = MappingMode.Constant; country.Value = "150";
+    Check(!org.Summary.Contains("missing required: a.l") && country.RequiredMark == "●", "pays rempli : plus manquant");
+    vm.RemoveResourceCommand.Execute(org);
+}
+
 Console.WriteLine("\n== Ressources partagées entre types de fiche ==");
 {
     var debtor = vm.Resources.First(r => r.Model.Name == "Debtor");

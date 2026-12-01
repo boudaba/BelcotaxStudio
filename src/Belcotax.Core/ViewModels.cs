@@ -449,7 +449,11 @@ public sealed class FieldViewModel : ObservableObject
     public string TypeLabel => Field.TypeLabel;
     public bool Required => Field.Required;
     public bool IsReference => Field.IsReference;
-    public string RequiredMark => Field.Required ? "●" : "";
+
+    /// <summary>Obligatoire maintenant : toujours, ou parce qu'une autre zone de son groupe (ex. l'adresse) est remplie.</summary>
+    public bool IsRequiredNow => Field.Required || (Field.RequiredInParent && _parent.GroupUsed(Field.Parent, this));
+    public string RequiredMark => IsRequiredNow ? "●" : "";
+    internal void NotifyRequired() { OnPropertyChanged(nameof(RequiredMark)); OnPropertyChanged(nameof(IsRequiredNow)); }
 
     public string Tooltip
     {
@@ -457,7 +461,7 @@ public sealed class FieldViewModel : ObservableObject
         {
             var lines = new List<string> { $"{Field.Path} — {Field.Title}" };
             if (Field.Description != null && Field.Description != Field.Title) lines.Add(Field.Description);
-            lines.Add($"Type: {Field.TypeLabel}{(Field.Required ? " (required)" : "")}");
+            lines.Add($"Type: {Field.TypeLabel}{(Field.Required ? " (required)" : Field.RequiredInParent ? $" (required when another zone of \"{Field.Parent}\" is filled in)" : "")}");
             if (Field.Minimum != null || Field.Maximum != null) lines.Add($"Limits: {Field.Minimum?.ToString() ?? "…"} to {Field.Maximum?.ToString() ?? "…"}");
             if (Field.MaxLength != null) lines.Add($"Max length: {Field.MaxLength}");
             if (Field.Example != null) lines.Add($"Example: {Field.Example}");
@@ -950,7 +954,7 @@ public sealed class MappingViewModel : ObservableObject
     {
         get
         {
-            var missing = _allFields.Where(f => f.Field.Required && !f.IsUsed).Select(f => f.Field.Path).ToList();
+            var missing = _allFields.Where(f => f.IsRequiredNow && !f.IsUsed).Select(f => f.Field.Path).ToList();
             var errors = _allFields.Count(f => f.HasPreviewError);
             return $"{UsedCount} of {_allFields.Count(f => !f.Field.ReadOnly)} zone(s) used" +
                    (missing.Count > 0 ? $" — missing required: {string.Join(", ", missing)}" : "") +
@@ -958,7 +962,11 @@ public sealed class MappingViewModel : ObservableObject
         }
     }
 
-    public bool HasMissingRequired => _allFields.Any(f => f.Field.Required && !f.IsUsed);
+    public bool HasMissingRequired => _allFields.Any(f => f.IsRequiredNow && !f.IsUsed);
+
+    /// <summary>Une autre zone du groupe (ex. une zone de l'adresse « a ») est utilisée.</summary>
+    internal bool GroupUsed(string? group, FieldViewModel except) =>
+        group != null && _allFields.Any(f => !ReferenceEquals(f, except) && f.Field.Parent == group && f.IsUsed);
 
     private void RebuildFields()
     {
@@ -974,7 +982,7 @@ public sealed class MappingViewModel : ObservableObject
         foreach (var f in _allFields)
         {
             if (f.Field.ReadOnly && !_showReadOnly && !f.IsUsed) continue;
-            if (_onlyUsed && !f.IsUsed && !f.Field.Required) continue;
+            if (_onlyUsed && !f.IsUsed && !f.IsRequiredNow) continue;
             if (q.Length > 0 && !f.Field.Path.Contains(_search, StringComparison.OrdinalIgnoreCase) &&
                 !ValueConverter.Normalize(f.Field.Title).Contains(q)) continue;
             VisibleFields.Add(f);
@@ -1129,6 +1137,8 @@ public sealed class MappingViewModel : ObservableObject
 
     internal void OnFieldChanged(FieldViewModel f)
     {
+        // Remplir une zone d'un groupe rend obligatoires les autres zones requises du groupe (point jaune)
+        foreach (var g in _allFields.Where(x => x.Field.RequiredInParent && x.Field.Parent == f.Field.Parent)) g.NotifyRequired();
         f.UpdatePreview(PreviewGenerator, PreviewContext());
         OnPropertyChanged(nameof(Summary));
         OnPropertyChanged(nameof(UsedCount));

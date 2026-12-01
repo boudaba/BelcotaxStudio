@@ -738,6 +738,13 @@ public sealed class TargetField
     public double? MultipleOf { get; init; }
     public int? MaxLength { get; init; }
     public bool Required { get; init; }
+    /// <summary>
+    /// Obligatoire dans son groupe (ex. a.l dans l'adresse a) : devient obligatoire dès qu'une autre zone du groupe est remplie.
+    /// </summary>
+    public bool RequiredInParent { get; init; }
+
+    /// <summary>Groupe de la zone : « a » pour « a.l », « 4020[] » pour « 4020[].2092 » ; null au premier niveau.</summary>
+    public string? Parent => Path.LastIndexOf('.') is var i and > 0 ? Path[..i] : null;
     public bool ReadOnly { get; init; }
     public IReadOnlyList<Choice> Choices { get; init; } = Array.Empty<Choice>();
     /// <summary>Pour un tableau : type des éléments.</summary>
@@ -896,7 +903,7 @@ public sealed class SchemaCatalog
         return list.OrderBy(f => f.IsKey ? 0 : f.IsReference ? 1 : 2).ThenBy(f => f.Path, NaturalComparer.Instance).ToList();
     }
 
-    private static void Add(List<TargetField> list, JsonObject root, JsonObject p, string path, bool required, int depth)
+    private static void Add(List<TargetField> list, JsonObject root, JsonObject p, string path, bool required, int depth, bool requiredInParent = false)
     {
         if (depth > 4) return;
         var type = p["type"]?.ToString();
@@ -906,7 +913,7 @@ public sealed class SchemaCatalog
             var req = Req(p);
             foreach (var (name, child) in sub)
                 if (child is JsonObject co)
-                    Add(list, root, Resolve(root, co), $"{path}.{name}", required && req.Contains(name), depth + 1);
+                    Add(list, root, Resolve(root, co), $"{path}.{name}", required && req.Contains(name), depth + 1, req.Contains(name));
             return;
         }
 
@@ -919,17 +926,17 @@ public sealed class SchemaCatalog
                 var req = Req(items);
                 foreach (var (name, child) in ip)
                     if (child is JsonObject co)
-                        Add(list, root, Resolve(root, co), $"{path}[].{name}", false, depth + 1);
+                        Add(list, root, Resolve(root, co), $"{path}[].{name}", false, depth + 1, req.Contains(name));
                 return;
             }
-            list.Add(Make(p, path, required, "array", items));
+            list.Add(Make(p, path, required, "array", items, requiredInParent));
             return;
         }
 
-        list.Add(Make(p, path, required, type ?? (p["oneOf"] != null ? "string" : "string"), null));
+        list.Add(Make(p, path, required, type ?? (p["oneOf"] != null ? "string" : "string"), null, requiredInParent));
     }
 
-    private static TargetField Make(JsonObject p, string path, bool required, string type, JsonObject? items)
+    private static TargetField Make(JsonObject p, string path, bool required, string type, JsonObject? items, bool requiredInParent = false)
     {
         var choiceSource = items ?? p;
         var choices = ((choiceSource["oneOf"] ?? choiceSource["anyOf"]) as JsonArray)?
@@ -954,6 +961,7 @@ public sealed class SchemaCatalog
             MultipleOf = Num(p, "multipleOf"),
             MaxLength = (int?)Num(p, "maxLength"),
             Required = required,
+            RequiredInParent = requiredInParent,
             ReadOnly = p["readOnly"] is JsonValue ro && ro.TryGetValue<bool>(out var b) && b,
             Choices = choices,
             ItemType = items?["type"]?.ToString(),
