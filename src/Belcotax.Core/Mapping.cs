@@ -24,7 +24,12 @@ public enum MappingMode
     /// <summary>Modèle avec colonnes : "{Nom} {Prénom}", "F-{Matricule}", "{#ligne}".</summary>
     Template,
     /// <summary>Référence vers une ressource (débiteur, bénéficiaire, contact…).</summary>
-    Resource
+    Resource,
+    /// <summary>
+    /// Référence choisie ligne par ligne dans l'annuaire (🏢 Directory) : la colonne indiquée contient le code
+    /// de la société / du contact (ex. « ACME »), cherché dans les codes, le titre ou le n° BCE des entrées.
+    /// </summary>
+    Lookup
 }
 
 public enum TransformKind
@@ -89,6 +94,12 @@ public abstract class TargetMapping
 public sealed class ResourceMapping : TargetMapping
 {
     public ResourceScope Scope { get; set; } = ResourceScope.Fixed;
+
+    /// <summary>
+    /// Codes de recherche pour le mode « Directory (per row) », séparés par « ; » (ex. « ACME; 0123456789 »).
+    /// Le titre et le n° BCE / national de l'entrée sont aussi reconnus.
+    /// </summary>
+    public string? Codes { get; set; }
 
     /// <summary>
     /// Ressource partagée : sa définition (titre, zones) vient de la bibliothèque commune et sert à tous les types de fiche
@@ -800,6 +811,45 @@ public sealed class Generator
     /// <summary>Anonymisation active : données personnelles remplacées par des valeurs fictives (null = désactivée).</summary>
     public Anonymizer? Anonymizer { get; set; }
 
+    /// <summary>Annuaire (🏢 Directory = bibliothèque partagée) pour le mode « Directory (per row) ».</summary>
+    public IReadOnlyList<ResourceMapping> Directory { get; set; } = Array.Empty<ResourceMapping>();
+
+    /// <summary>
+    /// Entrée de l'annuaire désignée par la ligne : valeur de la colonne (après transformation et regex) comparée,
+    /// sans tenir compte des majuscules ni des espaces, aux codes, puis au titre, puis au n° BCE / national (chiffres seuls).
+    /// Seules les entrées du bon type pour la zone (organisation, personne, contact) sont candidates.
+    /// </summary>
+    public ResourceMapping? LookupEntry(FieldMapping fm, TargetField field, RowContext ctx, out string? error)
+    {
+        error = null;
+        var probe = new FieldMapping
+        {
+            Mode = MappingMode.Column, Column = fm.Column, Transform = fm.Transform,
+            RegexFind = fm.RegexFind, RegexReplace = fm.RegexReplace, RegexOnlyWhenAnonymized = fm.RegexOnlyWhenAnonymized
+        };
+        if (string.IsNullOrEmpty(fm.Column)) { error = "choose the column that contains the company / contact code"; return null; }
+        var code = EvaluateRaw(probe, ctx, out error)?.Trim();
+        if (error != null) return null;
+        if (string.IsNullOrEmpty(code)) { error = $"no code in column \"{fm.Column}\" for this row"; return null; }
+
+        var candidates = Directory.Where(r => AutoMapper.Matches(r, field, _catalog)).ToList();
+        static string Norm(string v) => string.Join(" ", v.Split(' ', StringSplitOptions.RemoveEmptyEntries)).ToUpperInvariant();
+        var wanted = Norm(code);
+        var digits = new string(code.Where(char.IsAsciiDigit).ToArray());
+
+        List<ResourceMapping> Find(Func<ResourceMapping, bool> test) => candidates.Where(test).ToList();
+        var found = Find(r => (r.Codes ?? "").Split(';').Select(c => Norm(c)).Contains(wanted));
+        if (found.Count == 0) found = Find(r => Norm(r.Name) == wanted);
+        if (found.Count == 0 && digits.Length >= 9)
+            found = Find(r => new[] { "i.cbein", "i.ssin" }.Any(p => r.Fields.TryGetValue(p, out var f) && f.Mode == MappingMode.Constant
+                                                                     && new string((f.Value ?? "").Where(char.IsAsciiDigit).ToArray()) == digits));
+        if (found.Count == 1) return found[0];
+        error = found.Count == 0
+            ? $"\"{code}\" is not in the 🏢 Directory (add it, or add this code to the right entry)"
+            : $"\"{code}\" matches several Directory entries ({string.Join(", ", found.Select(f => f.Name))}): make the codes unique";
+        return null;
+    }
+
     /// <summary>
     /// Lit une cellule : « B4 » (fixe), « Feuil2!B4 », ou « C* » = colonne C de la ligne en cours
     /// (C5 pour la ligne 5, C6 pour la ligne 6…), aussi vers une autre feuille : « Feuil2!C* ».
@@ -848,7 +898,7 @@ public sealed class Generator
     /// </summary>
     public (JsonNode? Node, string? Error) Evaluate(FieldMapping fm, TargetField field, RowContext ctx, LineKind? kind = null)
     {
-        if (fm.Mode == MappingMode.Resource) return (null, null);
+        if (fm.Mode is MappingMode.Resource or MappingMode.Lookup) return (null, null);
         var raw = EvaluateRaw(fm, ctx, out var error);
         if (error != null) return (null, error);
         if (raw is null) return (null, null);
@@ -872,6 +922,7 @@ public sealed class Generator
         var resourceLines = new List<GeneratedLine>();
         var ficheLines = new List<GeneratedLine>();
         var usedResources = new HashSet<Guid>();
+        var directoryLines = new Dictionary<Guid, GeneratedLine>();
 
         var fiches = _profile.Fiches.Where(f => f.Enabled).ToList();
         IncomeYear ??= fiches.Select(f => TargetSchema.YearOf(f.S)).FirstOrDefault(y => y != null);
@@ -926,7 +977,24 @@ public sealed class Generator
                     return line.Key;
                 }
 
-                ficheLines.Add(BuildLine(fm, ctx, ResolveResource));
+                // Mode « Directory (per row) » : l'entrée de l'annuaire est produite une fois, puis référencée par sa clé
+                string? ResolveLookup(FieldMapping f, TargetField field, List<string> errors)
+                {
+                    var entry = LookupEntry(f, field, ctx, out var err);
+                    if (entry is null) { errors.Add(err!); return null; }
+                    if (!directoryLines.TryGetValue(entry.Id, out var dl))
+                    {
+                        dl = BuildLine(entry, new RowContext(null, null, 1), null);
+                        directoryLines[entry.Id] = dl;
+                        if (string.IsNullOrWhiteSpace(dl.Key)) dl.Errors.Add($"Directory entry \"{entry.Name}\" has no key (k)");
+                        else if (resourceLines.Any(l => l.Key == dl.Key && !ReferenceEquals(l, dl)))
+                            dl.Warnings.Add($"Same key \"{dl.Key}\" as another resource of this file: give the Directory entry its own key");
+                        resourceLines.Add(dl);
+                    }
+                    return dl.Key;
+                }
+
+                ficheLines.Add(BuildLine(fm, ctx, ResolveResource, ResolveLookup));
             }
             if (seq == 0) result.Warnings.Add($"\"{fm.Name}\": no data rows in the source");
         }
@@ -945,7 +1013,8 @@ public sealed class Generator
         return result;
     }
 
-    private GeneratedLine BuildLine(TargetMapping m, RowContext ctx, Func<Guid, List<string>, string?>? resolve)
+    private GeneratedLine BuildLine(TargetMapping m, RowContext ctx, Func<Guid, List<string>, string?>? resolve,
+                                    Func<FieldMapping, TargetField, List<string>, string?>? lookup = null)
     {
         var ts = _catalog.Find(m.S)!;
         var json = new JsonObject { ["$s"] = ts.S };
@@ -962,6 +1031,15 @@ public sealed class Generator
                 var refErrors = new List<string>();
                 var key = resolve(rid, refErrors);
                 errors.AddRange(refErrors.Select(e => $"{label}: {e}"));
+                if (key is null) continue;
+                node = JsonValue.Create(key);
+            }
+            else if (fm.Mode == MappingMode.Lookup)
+            {
+                if (lookup is null) { errors.Add($"{label}: \"Directory (per row)\" is only available in fiches"); continue; }
+                var refErrors = new List<string>();
+                var key = lookup(fm, field, refErrors);
+                errors.AddRange(refErrors.Select(e => $"{label}: {e}{Where(fm)}"));
                 if (key is null) continue;
                 node = JsonValue.Create(key);
             }
@@ -1002,6 +1080,7 @@ public sealed class Generator
     {
         MappingMode.Column => $" [column \"{fm.Column}\"]",
         MappingMode.Cell => $" [cell {fm.Value}]",
+        MappingMode.Lookup => $" [column \"{fm.Column}\"]",
         _ => ""
     };
 

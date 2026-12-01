@@ -7,6 +7,8 @@ var zip = Path.GetFullPath(args[0]); var examples = args[1];
 // Dossier Data propre aux tests (sinon : « Data » à côté de l'exécutable des tests)
 var dataDir = Directory.CreateTempSubdirectory("belcotax-data").FullName;
 Environment.SetEnvironmentVariable("BELCOTAX_DATA", dataDir);
+// Pas de fil d'interface ici : les chargements s'exécutent dans l'ordre (sauf dans la section « Progression et annulation »)
+MainViewModel.BackgroundWork = false;
 var csv = Path.Combine(examples, "paie-2026.csv");
 var outDir = Directory.CreateTempSubdirectory("belcotax-tests").FullName;
 Console.WriteLine("== Session dans l'interface (CSV) ==");
@@ -271,6 +273,80 @@ Console.WriteLine("\n== Ressources partagées entre types de fiche ==");
     vm.SelectedFormat = vm.FormatOptions.First(f => f.Title == "281.10");
 }
 // ===== Excel : tableau en ligne 3, débiteur et contact lus dans la feuille « Paramètres » =====
+Console.WriteLine("\n== 🏢 Directory : sociétés choisies ligne par ligne ==");
+{
+    vm.WhenIdle().Wait();
+    Check(vm.SelectedFormat?.Title == "281.10", "format 281.10");
+    vm.IsDirectoryOpen = true;
+    Check(vm.IsDirectoryOpen && vm.DirectoryEntries.Count == 0, "annuaire ouvert, vide");
+
+    MappingViewModel NewCompany(string name, string codes)
+    {
+        vm.AddEntryCommand.Execute("organisation");
+        var created = vm.SelectedEntry!;
+        created.Name = name;
+        created.Codes = codes;
+        var n = F(created, "n.fr");
+        n.Mode = MappingMode.Constant;
+        n.Value = name;
+        return created;
+    }
+    var acme = NewCompany("ACME SA", "ACME; Schaerbeek");
+    var beta = NewCompany("BETA SPRL", "BETA; Bruxelles");
+    Check(vm.DirectoryEntries.Count == 2 && acme.IsDirectoryEntry && !acme.ShowResourceActions && acme.Display.Contains("ACME; Schaerbeek"),
+          "deux sociétés créées : " + string.Join(" | ", vm.DirectoryEntries.Select(e => e.Display)));
+    Check(F(acme, "n.fr").ModeOptions.Select(o => o.Value).SequenceEqual(new[] { MappingMode.None, MappingMode.Constant }),
+          "entrée de l'annuaire : valeurs saisies uniquement (pas de colonne, pas de source)");
+    Check(F(acme, "k").Value!.StartsWith("ORG-") && F(acme, "a.l").Value == "150", $"clé unique et pays Belgique par défaut ({F(acme, "k").Value})");
+
+    // Dupliquer, chercher, supprimer
+    vm.SelectedEntry = beta;
+    vm.DuplicateEntryCommand.Execute(null);
+    var copy = vm.SelectedEntry!;
+    Check(vm.DirectoryEntries.Count == 3 && copy.Name == "BETA SPRL (copy)" && string.IsNullOrEmpty(copy.Codes) && F(copy, "k").Value != F(beta, "k").Value,
+          "dupliquer : copie sans codes, autre clé");
+    vm.DirectorySearch = "acme";
+    Check(vm.DirectoryEntries.Select(e => e.Name).SequenceEqual(new[] { "ACME SA" }), "recherche « acme »");
+    vm.DirectorySearch = "";
+    vm.DeleteEntryCommand.Execute(vm.DirectoryEntries.First(e => e.Name == "BETA SPRL (copy)"));
+    Check(vm.DirectoryEntries.Count == 2, "supprimer");
+    vm.IsDirectoryOpen = false;
+    Check(File.ReadAllText(Path.Combine(AppSettings.Folder, "shared-resources.json")).Contains("ACME; Schaerbeek"), "annuaire enregistré dans Data");
+
+    // Fiche : débiteur choisi selon la colonne « Localité » de chaque ligne
+    var dirFiche = vm.SelectedFiche!;
+    var d = F(dirFiche, "d");
+    var (oldMode, oldRes) = (d.Mode, d.ResourceId);
+    Check(d.ModeOptions.Any(o => o.Value == MappingMode.Lookup && o.Label == "Directory (per row)"), "mode « Directory (per row) » proposé sur la zone débiteur");
+    d.Mode = MappingMode.Lookup;
+    d.Column = vm.Sources[0].Columns.First(c => c.EndsWith("Localité"));
+    Check(d.IsColumnMode && d.Preview == "→ 🏢 ACME SA" && !d.HasPreviewError, "aperçu ligne 1 (Schaerbeek) : " + d.Preview);
+    Check(dirFiche.PreviewJson.Contains(F(acme, "k").Value!), "aperçu JSON : clé de ACME dans « d »");
+
+    var g = vm.GenerateAsync().Result!;
+    var orgs = g.Lines.Where(l => l.Kind == LineKind.Organisation).ToList();
+    var fiches = g.Lines.Where(l => l.Kind == LineKind.Fiche).ToList();
+    Check(orgs.Count(o => o.Json["n"]?["fr"]?.ToString() == "ACME SA") == 1 && orgs.Count(o => o.Json["n"]?["fr"]?.ToString() == "BETA SPRL") == 1,
+          "chaque société de l'annuaire produite une seule fois");
+    Check(fiches[0].Json["d"]!.ToString() == F(acme, "k").Value && fiches[1].Json["d"]!.ToString() == F(beta, "k").Value,
+          $"fiche 1 → ACME, fiche 2 → BETA ({fiches[0].Json["d"]}, {fiches[1].Json["d"]})");
+    Check(fiches[2].Errors.Any(e => e.Contains("\"Antwerpen\" is not in the 🏢 Directory")), "code inconnu signalé : " + fiches[2].Errors.First(e => e.Contains("Directory")));
+
+    // Code présent dans deux entrées : ambiguïté signalée
+    vm.IsDirectoryOpen = true;
+    vm.DirectoryEntries.First(e => e.Name == "BETA SPRL").Codes = "BETA; Bruxelles; Schaerbeek";
+    vm.IsDirectoryOpen = false;
+    Check(F(vm.SelectedFiche!, "d").Preview.Contains("matches several Directory entries"), "code en double : " + F(vm.SelectedFiche!, "d").Preview);
+
+    // Retour à l'état initial
+    d = F(vm.SelectedFiche!, "d");
+    d.Mode = oldMode; d.ResourceId = oldRes;
+    vm.IsDirectoryOpen = true;
+    foreach (var entryVm in vm.DirectoryEntries.ToList()) vm.DeleteEntryCommand.Execute(entryVm);
+    vm.IsDirectoryOpen = false;
+    Check(vm.GenerateAsync().Result!.Lines.Count(l => l.Kind == LineKind.Organisation) == 1, "remis comme avant : un seul débiteur");
+}
+
 Console.WriteLine("\n== Source Excel ==");
 {
     var cat = vm.Catalog!;
@@ -565,6 +641,7 @@ Console.WriteLine("\n== Personne = un seul individu ==");
     Check(cr.Lines[0].Warnings.Any(w => w.Contains("two people")), "avertissement à la validation : " + cr.Lines[0].Warnings.FirstOrDefault());
 }
 Console.WriteLine("\n== Progression et annulation (traitements en arrière-plan) ==");
+MainViewModel.BackgroundWork = true;
 {
     // Gros CSV : progression régulière, croissante, jusqu'à 100 %
     var big = Path.Combine(outDir, "big.csv");
@@ -634,6 +711,8 @@ Console.WriteLine("\n== Progression et annulation (traitements en arrière-plan)
     Task.WaitAll(t1, t2);
     Check(order.SequenceEqual(new[] { 1, 2 }) && t1.Result == "a" && t2.Result == "b", "deux traitements : exécutés l'un après l'autre");
 }
+MainViewModel.BackgroundWork = false;
+
 Console.WriteLine("\n== Source Excel : la feuille choisie reste sélectionnée au rechargement ==");
 {
     var sdef = new SourceDefinition { Path = Path.Combine(examples, "paie-2026.xlsx"), Kind = SourceKind.Excel, HeaderRow = 3 };

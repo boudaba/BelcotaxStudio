@@ -34,7 +34,7 @@ dotnet tests/Belcotax.Tests/bin/Debug/net8.0/Belcotax.Tests.dll src/Belcotax.Stu
 ```
 
 - La dernière ligne doit être **`Tous les tests sont passés.`** et le code de sortie doit valoir 0.
-- Comptez les vérifications réussies : `… | grep -c "  ✓"`. Le nombre ne doit **jamais diminuer** par rapport à celui d'avant le découpage, qui était de **170** au moment d'écrire ces lignes.
+- Comptez les vérifications réussies : `… | grep -c "  ✓"`. Le nombre ne doit **jamais diminuer** par rapport à celui d'avant le découpage, qui était de **187** au moment d'écrire ces lignes.
 - Les tests écrivent leurs réglages dans un dossier `Data` temporaire, créé à chaque exécution (variable d'environnement `BELCOTAX_DATA`, posée au début de `Program.cs`) : chaque lancement part d'un état vierge.
 - Les lignes `✗` *sans* le mot `ÉCHEC` sont normales : ce sont des erreurs volontaires présentes dans les données d'exemple.
 
@@ -144,6 +144,7 @@ Le code est déjà organisé en sections `// ---------- … ----------`. Faites 
 | `MainViewModel.Sources.cs` | « Sources » |
 | `MainViewModel.Resources.cs` | « Ressources » |
 | `MainViewModel.SharedResources.cs` | « Ressources partagées » |
+| `MainViewModel.Directory.cs` | « 🏢 Directory : sociétés, contacts et personnes (CRUD) » |
 | `MainViewModel.Preferences.cs` | « Préférences : formats d'attestation » |
 | `MainViewModel.Export.cs` | « Options d'export », « Anonymisation », « Génération » (`GenerateAsync`, `ExportAsync`, `ValidateFileAsync`, `CreateGenerator`) |
 
@@ -174,6 +175,7 @@ src/Belcotax.Studio/
 │     ├─ WelcomeOverlay.xaml         ← « Aucun schéma : écran d'accueil »
 │     ├─ NoFormatOverlay.xaml        ← « Aucune attestation choisie »
 │     ├─ PreferencesOverlay.xaml
+│     ├─ DirectoryOverlay.xaml       ← 🏢 Directory (liste + éditeur, réutilise MappingTemplate)
 │     ├─ CountriesOverlay.xaml
 │     └─ BusyOverlay.xaml            ← progression + Annuler
 └─ Themes/
@@ -202,7 +204,7 @@ Points délicats côté WPF :
 
 ### 3.4 `tests/Belcotax.Tests`
 
-`Program.cs` (≈ 660 lignes) est un scénario **dont les étapes dépendent les unes des autres** : `vm`, `dlg`, `outDir` et l'état des configurations passent d'une section à l'autre. **L'ordre d'exécution ne doit pas changer.**
+`Program.cs` est un scénario **dont les étapes dépendent les unes des autres** : `vm`, `dlg`, `outDir` et l'état des configurations passent d'une section à l'autre. **L'ordre d'exécution ne doit pas changer.** Gardez aussi `MainViewModel.BackgroundWork = false` au début (pas de fil d'interface dans les tests) et sa réactivation limitée à la section « Progression et annulation ».
 
 ```
 tests/Belcotax.Tests/

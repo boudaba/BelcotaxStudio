@@ -23,7 +23,7 @@
                     <Border Style="{StaticResource Card}" Margin="0,0,0,10">
                         <StackPanel>
                             <!-- Actions sur la ressource affichée (partage, retrait) + bandeau « partagée » -->
-                            <DockPanel Margin="0,0,0,10" Visibility="{Binding IsResource, Converter={StaticResource BoolToVis}}">
+                            <DockPanel Margin="0,0,0,10" Visibility="{Binding ShowResourceActions, Converter={StaticResource BoolToVis}}">
                                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
                                     <Button Content="{Binding DataContext.ShareLabel, RelativeSource={RelativeSource AncestorType=Window}}"
                                             ToolTip="{Binding DataContext.ShareTooltip, RelativeSource={RelativeSource AncestorType=Window}}"
@@ -45,16 +45,21 @@
                                     <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged, Delay=300}" Tag="e.g. Payroll contact, Exemple SRL (debtor)"
                                              ToolTip="Shown in the resource list, the shared library and the mapping lists" />
                                 </StackPanel>
+                                <StackPanel Margin="0,0,14,6" Width="300" Visibility="{Binding IsDirectoryEntry, Converter={StaticResource BoolToVis}}">
+                                    <TextBlock Text="Codes (separated by ;)" Style="{StaticResource Label}" />
+                                    <TextBox Text="{Binding Codes, UpdateSourceTrigger=PropertyChanged, Delay=300}" Tag="e.g. ACME; 0123456789"
+                                             ToolTip="Values that designate this entry in the code column of your source (&quot;Directory (per row)&quot; mode). The title and the company / national number are recognised too. Case and spaces are ignored." />
+                                </StackPanel>
                                 <StackPanel Margin="0,0,14,6" Width="340" Visibility="{Binding IsResource, Converter={StaticResource BoolToVis}}">
                                     <TextBlock Text="Type" Style="{StaticResource Label}" />
                                     <ComboBox ItemsSource="{Binding TargetOptions}" SelectedItem="{Binding Target}" DisplayMemberPath="DisplayName"
                                               IsEnabled="False" />
                                 </StackPanel>
-                                <StackPanel Margin="0,0,14,6" Width="260">
+                                <StackPanel Margin="0,0,14,6" Width="260" Visibility="{Binding IsNotDirectoryEntry, Converter={StaticResource BoolToVis}}">
                                     <TextBlock Text="Data source" Style="{StaticResource Label}" />
                                     <ComboBox ItemsSource="{Binding SourceOptions}" SelectedItem="{Binding Source}" DisplayMemberPath="Display" />
                                 </StackPanel>
-                                <StackPanel Margin="0,0,14,6" Width="300" Visibility="{Binding IsResource, Converter={StaticResource BoolToVis}}">
+                                <StackPanel Margin="0,0,14,6" Width="300" Visibility="{Binding ShowResourceActions, Converter={StaticResource BoolToVis}}">
                                     <TextBlock Text="Scope" Style="{StaticResource Label}" />
                                     <ComboBox ItemsSource="{Binding ScopeOptions}" SelectedValuePath="Value" SelectedValue="{Binding Scope}" DisplayMemberPath="Label" />
                                 </StackPanel>
@@ -65,7 +70,7 @@
                                 </StackPanel>
                             </WrapPanel>
                             <TextBlock Text="{Binding ScopeHint}" Style="{StaticResource Dim}" FontSize="12"
-                                       Visibility="{Binding IsResource, Converter={StaticResource BoolToVis}}" />
+                                       Visibility="{Binding ShowResourceActions, Converter={StaticResource BoolToVis}}" />
                             <TextBlock Text="{Binding TargetDescription}" Style="{StaticResource Dim}" FontSize="12"
                                        Visibility="{Binding IsFiche, Converter={StaticResource BoolToVis}}" />
                         </StackPanel>
@@ -73,7 +78,7 @@
 
                     <!-- ===== Barre d'outils ===== -->
                     <DockPanel Grid.Row="1" Margin="0,0,0,8">
-                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Visibility="{Binding IsNotDirectoryEntry, Converter={StaticResource BoolToVis}}">
                             <Button Content="◀" Command="{Binding PrevRowCommand}" Style="{StaticResource GhostButton}" ToolTip="Previous row" />
                             <TextBlock Text="{Binding PreviewRowLabel}" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="4,0" />
                             <Button Content="▶" Command="{Binding NextRowCommand}" Style="{StaticResource GhostButton}" ToolTip="Next row" Margin="0" />
@@ -84,6 +89,7 @@
                             <CheckBox Content="Show computed totals" IsChecked="{Binding ShowReadOnly}"
                                       ToolTip="&quot;readOnly&quot; zones: computed by Belcotax-on-web, no need to fill them in" />
                             <Button Content="✨ Suggest from headers" Command="{Binding AutoMapCommand}"
+                                    Visibility="{Binding IsNotDirectoryEntry, Converter={StaticResource BoolToVis}}"
                                     ToolTip="Automatically links columns whose header matches a zone (e.g. &quot;First name&quot;, &quot;NISS&quot;, &quot;2060&quot;)" />
                             <Button Content="Clear all" Command="{Binding ClearCommand}" Style="{StaticResource GhostButton}" />
                         </StackPanel>
@@ -321,6 +327,8 @@
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock Text="✓ auto-saved" Style="{StaticResource Dim}" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,14,0"
                                Visibility="{Binding HasFormat, Converter={StaticResource BoolToVis}}" />
+                    <Button Content="🏢  Directory" Command="{Binding OpenDirectoryCommand}"
+                            ToolTip="Companies, contacts and persons: add, edit, duplicate, delete. Choose them per row in a fiche with &quot;Directory (per row)&quot;." />
                     <Button Content="🌍  Country codes" Command="{Binding OpenCountriesCommand}"
                             ToolTip="Mappings between the country names in your files and the INS country codes" />
                     <Button Content="⚙  Preferences" Command="{Binding OpenPreferencesCommand}" Margin="0"
@@ -894,6 +902,81 @@
                                     </DataGridTextColumn>
                                 </DataGrid.Columns>
                             </DataGrid>
+                </DockPanel>
+            </Border>
+        </Border>
+
+        <!-- ===== 🏢 Directory : sociétés, contacts, personnes (CRUD) ===== -->
+        <Border Grid.Row="0" Grid.RowSpan="3" Background="#CC0E0F11" Visibility="{Binding IsDirectoryOpen, Converter={StaticResource BoolToVis}}">
+            <Border Style="{StaticResource Card}" Margin="40,30" Padding="22">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                        <Button DockPanel.Dock="Right" Content="Close" Command="{Binding CloseDirectoryCommand}" Style="{StaticResource AccentButton}" Margin="0" IsCancel="True" />
+                        <TextBlock Text="🏢 Directory" Style="{StaticResource H1}" />
+                    </DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Text="{Binding DirectorySummary}" Style="{StaticResource Dim}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,12" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="300" MinWidth="220" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <!-- Liste des entrées -->
+                        <DockPanel Margin="0,0,12,0">
+                            <TextBox DockPanel.Dock="Top" Text="{Binding DirectorySearch, UpdateSourceTrigger=PropertyChanged, Delay=200}" Tag="Search (name, code, number…)" Margin="0,0,0,8" />
+                            <StackPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+                                <TextBlock Text="Add" Style="{StaticResource Label}" />
+                                <Button Style="{StaticResource MenuButton}" Command="{Binding AddEntryCommand}" CommandParameter="organisation" ToolTip="A company: debtor (employer, client company…) or company beneficiary">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="+" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource AccentBrush}" Width="18" VerticalAlignment="Center" />
+                                        <TextBlock Text="Company" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                                <Button Style="{StaticResource MenuButton}" Command="{Binding AddEntryCommand}" CommandParameter="contact" ToolTip="The person the SPF can contact about a submission">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="+" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource AccentBrush}" Width="18" VerticalAlignment="Center" />
+                                        <TextBlock Text="Contact" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                                <Button Style="{StaticResource MenuButton}" Command="{Binding AddEntryCommand}" CommandParameter="person" ToolTip="A natural person (e.g. a self-employed debtor)">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="+" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource AccentBrush}" Width="18" VerticalAlignment="Center" />
+                                        <TextBlock Text="Person" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                                <Button Style="{StaticResource MenuButton}" Command="{Binding DuplicateEntryCommand}" ToolTip="Copy of the selected entry (without its codes, with another key)">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="&#xE8C8;" FontFamily="Segoe MDL2 Assets" FontSize="13" Foreground="{StaticResource AccentBrush}" Width="18" VerticalAlignment="Center" />
+                                        <TextBlock Text="Duplicate" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+                            <ListBox ItemsSource="{Binding DirectoryEntries}" SelectedItem="{Binding SelectedEntry}" HorizontalContentAlignment="Stretch">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <DockPanel>
+                                            <Button DockPanel.Dock="Right" Style="{StaticResource BinButton}" VerticalAlignment="Center" ToolTip="Delete from the Directory"
+                                                    Command="{Binding DataContext.DeleteEntryCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"
+                                                    CommandParameter="{Binding}" />
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Style="{StaticResource Dim}" FontSize="11" TextTrimming="CharacterEllipsis">
+                                                    <Run Text="{Binding KindLabel, Mode=OneWay}" /><Run Text="  ·  " /><Run Text="{Binding Codes, Mode=OneWay}" />
+                                                </TextBlock>
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </DockPanel>
+                        <GridSplitter Grid.Column="1" Width="6" HorizontalAlignment="Center" />
+                        <!-- Entrée sélectionnée : titre, codes et zones (même éditeur que les ressources) -->
+                        <Grid Grid.Column="2" Margin="12,0,0,0">
+                            <ContentControl Content="{Binding SelectedEntry}" ContentTemplate="{StaticResource MappingTemplate}" />
+                            <TextBlock Text="Add a company, a contact or a person on the left." Style="{StaticResource Dim}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       Visibility="{Binding NoSelectedEntry, Converter={StaticResource BoolToVis}}" />
+                        </Grid>
+                    </Grid>
                 </DockPanel>
             </Border>
         </Border>

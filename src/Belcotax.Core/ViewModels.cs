@@ -438,7 +438,7 @@ public sealed class FieldViewModel : ObservableObject
         Field = field;
         Model = model;
         _parent = parent;
-        ModeOptions = BuildModes(field);
+        ModeOptions = BuildModes(field, parent.IsFiche, parent.IsDirectoryEntry);
         RefreshResourceOptions();
     }
 
@@ -476,10 +476,13 @@ public sealed class FieldViewModel : ObservableObject
 
     public IReadOnlyList<Option<MappingMode>> ModeOptions { get; }
 
-    private static IReadOnlyList<Option<MappingMode>> BuildModes(TargetField f)
+    private static IReadOnlyList<Option<MappingMode>> BuildModes(TargetField f, bool isFiche, bool isDirectoryEntry)
     {
         var list = new List<Option<MappingMode>> { new(MappingMode.None, "— not used —") };
+        // Entrée de l'annuaire : pas de source, uniquement des valeurs saisies
+        if (isDirectoryEntry) { list.Add(new(MappingMode.Constant, "Fixed value")); return list; }
         if (f.IsReference) list.Add(new(MappingMode.Resource, "Resource"));
+        if (f.IsReference && isFiche) list.Add(new(MappingMode.Lookup, "Directory (per row)"));
         list.Add(new(MappingMode.Column, "Column"));
         list.Add(new(MappingMode.Constant, "Fixed value"));
         list.Add(new(MappingMode.Cell, "Cell"));
@@ -503,7 +506,8 @@ public sealed class FieldViewModel : ObservableObject
     }
 
     public bool IsUsed => Model.IsUsed;
-    public bool IsColumnMode => Model.Mode == MappingMode.Column;
+    /// <summary>La liste des colonnes est affichée : colonne de la valeur, ou colonne du code (mode Directory).</summary>
+    public bool IsColumnMode => Model.Mode is MappingMode.Column or MappingMode.Lookup;
     public bool IsTextMode => Model.Mode is MappingMode.Constant or MappingMode.Cell or MappingMode.Template;
     public bool IsResourceMode => Model.Mode == MappingMode.Resource;
     public bool IsChoiceConstant => Model.Mode == MappingMode.Constant && Field.Choices.Count > 0 && Field.Type != "array";
@@ -646,6 +650,13 @@ public sealed class FieldViewModel : ObservableObject
             HasPreviewError = SelectedResourceName is null;
             return;
         }
+        if (Model.Mode == MappingMode.Lookup)
+        {
+            var entry = gen.LookupEntry(Model, Field, ctx, out var lookupError);
+            Preview = entry is null ? lookupError! : $"→ 🏢 {entry.Name}";
+            HasPreviewError = entry is null;
+            return;
+        }
         var (node, error) = gen.Evaluate(Model, Field, ctx, _parent.Kind);
         if (error != null) { Preview = error; HasPreviewError = true; return; }
         HasPreviewError = false;
@@ -723,16 +734,41 @@ public sealed class MappingViewModel : ObservableObject
     public bool IsFiche => Model is FicheMapping;
     public bool IsResource => !IsFiche;
 
+    /// <summary>Entrée de l'annuaire (fenêtre 🏢 Directory) plutôt que ressource d'un type de fiche.</summary>
+    public bool IsDirectoryEntry { get; }
+    public bool IsNotDirectoryEntry => !IsDirectoryEntry;
+
+    /// <summary>Boutons Share / Delete et bandeau « partagée » : seulement dans l'onglet Resources.</summary>
+    public bool ShowResourceActions => IsResource && !IsDirectoryEntry;
+
+    /// <summary>Codes de recherche de l'entrée (mode « Directory (per row) ») : « ACME; 0123456789 ».</summary>
+    public string? Codes
+    {
+        get => (Model as ResourceMapping)?.Codes;
+        set
+        {
+            if (Model is not ResourceMapping rm) return;
+            var v = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+            if (rm.Codes == v) return;
+            rm.Codes = v;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(Display));
+            _main.MarkDirty();
+        }
+    }
+
     public ObservableCollection<FieldViewModel> VisibleFields { get; } = new();
     public ObservableCollection<string> Columns { get; } = new();
     /// <summary>Colonnes précédées d'un choix vide (pour « aucune »).</summary>
     public ObservableCollection<string> ColumnsWithNone { get; } = new() { NoColumn };
     public const string NoColumn = "(none)";
 
-    public MappingViewModel(TargetMapping model, MainViewModel main)
+    /// <param name="isDirectoryEntry">Entrée de l'annuaire (🏢 Directory) : valeurs saisies seulement, avec des codes de recherche.</param>
+    public MappingViewModel(TargetMapping model, MainViewModel main, bool isDirectoryEntry = false)
     {
         Model = model;
         _main = main;
+        IsDirectoryEntry = isDirectoryEntry;
         AutoMapCommand = new RelayCommand(AutoMap, () => _target != null && _source?.Loaded != null);
         ClearCommand = new RelayCommand(ClearAll);
         NextRowCommand = new RelayCommand(() => PreviewIndex++, () => _source?.Loaded is { } l && _previewIndex < l.DataRows.Count - 1);
@@ -761,7 +797,9 @@ public sealed class MappingViewModel : ObservableObject
 
     public string Display => IsFiche
         ? $"{_target?.Title ?? "?"}  ·  {Name}"
-        : $"{(IsShared ? "🔗 " : "")}{Name}  ·  {KindLabel}{(Model is ResourceMapping { Scope: ResourceScope.PerRow } ? " (per row)" : "")}";
+        : IsDirectoryEntry
+            ? $"{Name}  ·  {KindLabel}{(Codes is { Length: > 0 } c ? $"  ·  {c}" : "")}"
+            : $"{(IsShared ? "🔗 " : "")}{Name}  ·  {KindLabel}{(Model is ResourceMapping { Scope: ResourceScope.PerRow } ? " (per row)" : "")}";
 
     /// <summary>Ressource partagée entre les types de fiche (bibliothèque commune).</summary>
     public bool IsShared => Model is ResourceMapping { Shared: true };
@@ -1055,6 +1093,10 @@ public sealed class MappingViewModel : ObservableObject
                 System.Text.Json.Nodes.JsonNode? node;
                 if (f.Mode == MappingMode.Resource)
                     node = f.ResourceId is Guid id ? (_main.ResourceKeyPreview(id, ctx) ?? $"<{f.SelectedResourceName}>") : null;
+                else if (f.Mode == MappingMode.Lookup)
+                    node = gen.LookupEntry(f.Model, f.Field, ctx, out _) is { } entry
+                        ? _main.DirectoryKeyPreview(entry) ?? $"<{entry.Name}>"
+                        : null;
                 else node = gen.Evaluate(f.Model, f.Field, ctx, _target.Kind).Node;
                 if (node != null) SetPath(obj, f.Field.Path, node);
             }
@@ -1338,6 +1380,12 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
     /// <summary>Terminé quand plus aucun traitement n'est en attente (tests, fermeture).</summary>
     public Task WhenIdle() => Task.WhenAll(_queue, _lastCommand);
 
+    /// <summary>
+    /// Traitements longs hors du fil de l'interface (défaut). Les tests, qui n'ont pas de fil d'interface,
+    /// le désactivent pour que tout s'exécute dans l'ordre sur leur propre fil.
+    /// </summary>
+    public static bool BackgroundWork { get; set; } = true;
+
     public async Task<T?> RunBusyAsync<T>(string title, Func<ProgressReporter, T> work, Action<T>? onDone = null) where T : class
     {
         // Un seul traitement à la fois : on attend la fin du précédent
@@ -1360,7 +1408,9 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
                 BusyPercent = Math.Round(p.Fraction * 100, 1);
                 if (p.Step != null) BusyStep = p.Step;
             });
-            var result = await Task.Run(() => work(new ProgressReporter(progress, cts.Token)), cts.Token);
+            var result = BackgroundWork
+                ? await Task.Run(() => work(new ProgressReporter(progress, cts.Token)), cts.Token)
+                : work(new ProgressReporter(progress, cts.Token));
             onDone?.Invoke(result);
             return result;
         }
@@ -1705,7 +1755,7 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
             Directory.CreateDirectory(ConfigFolder);
             _profile.SchemasPath = _catalog?.SourcePath;
             _profile.Save(ConfigPath(_format.Title));
-            if (_profile.Resources.Any(r => r.Shared)) { _shared.Update(_profile); _shared.Save(); }
+            if (!_directoryOpen && _profile.Resources.Any(r => r.Shared)) { _shared.Update(_profile); _shared.Save(); }
             _dirty = false;
             if (force) Status = $"{_format.Title} configuration saved.";
         }
@@ -1731,6 +1781,7 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
     /// <summary>Appelé à la fermeture de la fenêtre : tout est enregistré automatiquement.</summary>
     public bool ConfirmClose()
     {
+        if (_directoryOpen) IsDirectoryOpen = false; // enregistre l'annuaire avant le reste
         _cts?.Cancel(); // traitement en cours : on l'arrête (un export annulé ne laisse pas de fichier partiel)
         SaveCurrent();
         Countries.Save();
@@ -2191,6 +2242,150 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Status = $"Could not save the shared resources: {ex.Message}"; }
     }
 
+    // ---------- 🏢 Directory : sociétés, contacts et personnes (CRUD) ----------
+
+    private bool _directoryOpen;
+    private MappingViewModel? _selectedEntry;
+    private string _directorySearch = "";
+
+    /// <summary>Entrées de l'annuaire (= bibliothèque partagée), filtrées par la recherche.</summary>
+    public ObservableCollection<MappingViewModel> DirectoryEntries { get; } = new();
+
+    public bool IsDirectoryOpen
+    {
+        get => _directoryOpen;
+        set
+        {
+            if (_directoryOpen == value) return;
+            if (value)
+            {
+                if (_catalog is null) { Dialogs.Info("Load the SPF schemas first (⚙ Preferences)."); return; }
+                SaveCurrent(); // les ressources partagées modifiées dans l'onglet Resources passent dans l'annuaire
+                _directoryOpen = true;
+                RefreshDirectory();
+            }
+            else
+            {
+                _directoryOpen = false;
+                SaveLibrary();
+                // Les types de fiche qui utilisent ces entrées reprennent les modifications
+                if (_format != null && _profile.Resources.Any(r => r.Shared))
+                {
+                    _shared.Sync(_profile);
+                    RebuildMappings();
+                    SaveCurrent();
+                }
+                RefreshFichePreviews();
+                SelectedEntry = null;
+                DirectoryEntries.Clear();
+            }
+            OnPropertyChanged();
+        }
+    }
+
+    public string DirectorySearch
+    {
+        get => _directorySearch;
+        set { if (SetProperty(ref _directorySearch, value ?? "")) RefreshDirectory(); }
+    }
+
+    public MappingViewModel? SelectedEntry
+    {
+        get => _selectedEntry;
+        set
+        {
+            if (!SetProperty(ref _selectedEntry, value)) return;
+            OnPropertyChanged(nameof(HasSelectedEntry));
+            OnPropertyChanged(nameof(NoSelectedEntry));
+            DeleteEntryCommand.Refresh();
+            DuplicateEntryCommand.Refresh();
+            value?.RefreshPreview();
+        }
+    }
+
+    public bool HasSelectedEntry => _selectedEntry != null;
+    public bool NoSelectedEntry => _selectedEntry is null;
+    public string DirectorySummary => $"{_shared.Items.Count} entr{(_shared.Items.Count == 1 ? "y" : "ies")} — " +
+        "use them in a fiche with \"Directory (per row)\" on a reference zone (debtor, contact…), or add them to a certificate type with \"From the shared library\".";
+
+    public RelayCommand OpenDirectoryCommand => _openDirectory ??= new RelayCommand(() => IsDirectoryOpen = true);
+    public RelayCommand CloseDirectoryCommand => _closeDirectory ??= new RelayCommand(() => IsDirectoryOpen = false);
+    public RelayCommand AddEntryCommand => _addEntry ??= new RelayCommand(p => AddEntry(p as string));
+    public RelayCommand DuplicateEntryCommand => _duplicateEntry ??= new RelayCommand(DuplicateEntry, () => _selectedEntry != null);
+    public RelayCommand DeleteEntryCommand => _deleteEntry ??= new RelayCommand(p => DeleteEntry(p as MappingViewModel ?? _selectedEntry), p => p is MappingViewModel || _selectedEntry != null);
+    private RelayCommand? _openDirectory, _closeDirectory, _addEntry, _duplicateEntry, _deleteEntry;
+
+    private void RefreshDirectory()
+    {
+        var keep = _selectedEntry?.Model.Id;
+        var words = _directorySearch.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        DirectoryEntries.Clear();
+        foreach (var e in _shared.Items
+                     .OrderBy(e => _catalog?.Find(e.S)?.Kind switch { LineKind.Organisation => 0, LineKind.Contact => 1, _ => 2 })
+                     .ThenBy(e => e.Name, StringComparer.CurrentCultureIgnoreCase))
+        {
+            var text = $"{e.Name} {e.Codes} {string.Join(" ", e.Fields.Values.Select(f => f.Value))}";
+            if (words.All(w => text.Contains(w, StringComparison.CurrentCultureIgnoreCase)))
+                DirectoryEntries.Add(new MappingViewModel(e, this, isDirectoryEntry: true));
+        }
+        SelectedEntry = DirectoryEntries.FirstOrDefault(e => e.Model.Id == keep) ?? DirectoryEntries.FirstOrDefault();
+        OnPropertyChanged(nameof(DirectorySummary));
+    }
+
+    private void AddEntry(string? kind)
+    {
+        if (_catalog is null) return;
+        var k = kind switch { "contact" => LineKind.Contact, "person" => LineKind.Person, _ => LineKind.Organisation };
+        var n = _shared.Items.Count(i => _catalog.Find(i.S)?.Kind == k) + 1;
+        var entry = new ResourceMapping
+        {
+            Name = k switch { LineKind.Contact => "New contact", LineKind.Person => "New person", _ => "New company" } + $" {n}",
+            S = _catalog.Resources.First(r => r.Kind == k).S,
+            Scope = ResourceScope.Fixed,
+            Shared = true
+        };
+        var key = entry.Field("k");
+        key.Mode = MappingMode.Constant;
+        key.Value = (k switch { LineKind.Contact => "CONTACT", LineKind.Person => "PERSON", _ => "ORG" }) + $"-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}";
+        if (k != LineKind.Contact) { var c = entry.Field("a.l"); c.Mode = MappingMode.Constant; c.Value = "150"; } // Belgique
+        _shared.Items.Add(entry);
+        SaveLibrary();
+        _directorySearch = "";
+        OnPropertyChanged(nameof(DirectorySearch));
+        RefreshDirectory();
+        SelectedEntry = DirectoryEntries.FirstOrDefault(e => e.Model.Id == entry.Id);
+        Status = $"\"{entry.Name}\" added to the Directory: fill in its title, codes and zones.";
+    }
+
+    private void DuplicateEntry()
+    {
+        if (_selectedEntry?.Model is not ResourceMapping src) return;
+        var copy = System.Text.Json.JsonSerializer.Deserialize<ResourceMapping>(System.Text.Json.JsonSerializer.Serialize(src, Profile.JsonOptions), Profile.JsonOptions)!;
+        copy.Id = Guid.NewGuid();
+        copy.Name = src.Name + " (copy)";
+        copy.Codes = null; // les codes doivent rester uniques
+        if (copy.Fields.TryGetValue("k", out var k) && k.Mode == MappingMode.Constant) k.Value = $"{k.Value}-2";
+        _shared.Items.Add(copy);
+        SaveLibrary();
+        RefreshDirectory();
+        SelectedEntry = DirectoryEntries.FirstOrDefault(e => e.Model.Id == copy.Id);
+        Status = $"\"{copy.Name}\" created: change its key, codes and data.";
+    }
+
+    private void DeleteEntry(MappingViewModel? vm)
+    {
+        if (vm?.Model is not ResourceMapping entry) return;
+        var usage = SharedUsage(entry.Id);
+        if (!Dialogs.Confirm($"Delete \"{entry.Name}\" from the Directory?\n\n" +
+                             "Fiches that find it with \"Directory (per row)\" will report its codes as unknown. " +
+                             $"Certificate types that added it as a resource keep their own copy ({usage}).")) return;
+        _shared.Remove(entry.Id);
+        foreach (var r in _profile.Resources.Where(r => r.Id == entry.Id)) r.Shared = false;
+        SaveLibrary();
+        RefreshDirectory();
+        Status = $"\"{entry.Name}\" deleted from the Directory.";
+    }
+
     // ---------- Préférences : formats d'attestation ----------
 
     private string _formatSearch = "";
@@ -2337,7 +2532,7 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
     {
         if (_catalog is null) return null;
         var loaded = Sources.Where(s => s.Loaded != null).ToDictionary(s => s.Definition.Id, s => s.Loaded!);
-        return new Generator(_profile, _catalog, loaded) { IncomeYear = _format?.Year ?? _year, Anonymizer = _anonymize ? _anonymizer : null };
+        return new Generator(_profile, _catalog, loaded) { IncomeYear = _format?.Year ?? _year, Anonymizer = _anonymize ? _anonymizer : null, Directory = _shared.Items };
     }
 
     /// <summary>Clé qu'aurait la ressource pour la ligne d'aperçu (affichée dans le JSON de la fiche).</summary>
@@ -2351,6 +2546,15 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
             ? new RowContext(Sources.FirstOrDefault(s => s.Definition.Id == rm.SourceId)?.Loaded, null, 1)
             : ficheCtx;
         return gen.Evaluate(km, keyField, ctx, _catalog?.Find(rm.S)?.Kind).Node;
+    }
+
+    /// <summary>Clé (k) d'une entrée de l'annuaire, telle qu'elle sera écrite (anonymisée si besoin).</summary>
+    public JsonNode? DirectoryKeyPreview(ResourceMapping entry)
+    {
+        var gen = CreateGenerator();
+        var keyField = _catalog?.Find(entry.S)?.Fields.FirstOrDefault(f => f.IsKey);
+        if (gen is null || keyField is null || !entry.Fields.TryGetValue("k", out var km)) return null;
+        return gen.Evaluate(km, keyField, new RowContext(null, null, 1), _catalog?.Find(entry.S)?.Kind).Node;
     }
 
     /// <summary>
