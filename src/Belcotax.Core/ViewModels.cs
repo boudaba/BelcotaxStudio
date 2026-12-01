@@ -1,4 +1,4 @@
-// Logique de l'interface (MVVM) : indépendante de WPF, testable sur toute plateforme
+﻿// Logique de l'interface (MVVM) : indépendante de WPF, testable sur toute plateforme
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Data;

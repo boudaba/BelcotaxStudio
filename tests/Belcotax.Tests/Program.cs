@@ -1,4 +1,4 @@
-// Tests de bout en bout, sans fenêtre : session complète dans l'interface (CSV), source Excel, validation de fichiers.
+﻿// Tests de bout en bout, sans fenêtre : session complète dans l'interface (CSV), source Excel, validation de fichiers.
 // Usage : dotnet run -- <161-schemas-preproduction-bow.zip> <dossier exemples>
 using Belcotax.Core;
 using System.Text.Json.Nodes;

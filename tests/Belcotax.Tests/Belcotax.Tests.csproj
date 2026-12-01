@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
   <!-- Tests de bout en bout (sans fenêtre). Usage : dotnet run, puis le zip des schémas et le dossier exemples -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>

@@ -1,0 +1,7 @@
+# Fins de ligne normalisées ; binaires jamais modifiés
+* text=auto
+*.sln  text eol=crlf
+*.zip  binary
+*.xlsx binary
+*.png  binary
+*.ico  binary

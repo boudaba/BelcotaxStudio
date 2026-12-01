@@ -1,4 +1,4 @@
-// Profil de mapping, conversions de valeurs, suggestions automatiques et génération du JSON Lines
+﻿// Profil de mapping, conversions de valeurs, suggestions automatiques et génération du JSON Lines
 using System.Globalization;
 using System.Text.Encodings.Web;
 using System.Text.Json.Nodes;

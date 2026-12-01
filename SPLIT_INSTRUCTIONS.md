@@ -1,4 +1,4 @@
-# Instructions : découper le code en fichiers
+﻿# Instructions : découper le code en fichiers
 
 > **À l'attention de l'IA (ou du développeur) qui fait le découpage.**
 > Le code de Belcotax Studio a volontairement été regroupé dans très peu de fichiers, à la demande du propriétaire du projet.

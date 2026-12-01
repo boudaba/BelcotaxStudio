@@ -1,0 +1,6 @@
+﻿# Encodage commun à tous les éditeurs (Visual Studio, Rider, VS Code) : UTF-8 avec BOM
+root = true
+
+[*]
+charset = utf-8-bom
+insert_final_newline = true

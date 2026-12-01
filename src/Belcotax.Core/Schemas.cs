@@ -1,4 +1,4 @@
-// Schémas du SPF : chargement, validation JSON Schema, règles Belcotax (BOW 2.0), catalogue des zones
+﻿// Schémas du SPF : chargement, validation JSON Schema, règles Belcotax (BOW 2.0), catalogue des zones
 using System.Globalization;
 using System.IO.Compression;
 using System.Text.Json.Nodes;

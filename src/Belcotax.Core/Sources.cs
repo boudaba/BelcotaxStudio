@@ -1,4 +1,4 @@
-// Sources de données : lecteurs CSV et Excel (.xlsx) sans dépendance
+﻿// Sources de données : lecteurs CSV et Excel (.xlsx) sans dépendance
 using System.Globalization;
 using System.IO.Compression;
 using System.Text.Json.Serialization;

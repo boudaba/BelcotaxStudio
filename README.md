@@ -1,4 +1,4 @@
-# Belcotax Studio
+﻿# Belcotax Studio
 
 Application Windows (WPF, thème sombre) qui transforme des fichiers **CSV** ou **Excel** en fichier **JSON Lines** pour **Belcotax-on-web 2.0**. Toute la configuration se fait dans l'interface et s'enregistre dans un profil réutilisable.
 
