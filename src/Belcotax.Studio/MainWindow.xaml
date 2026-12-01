@@ -487,6 +487,10 @@
                             <TextBlock DockPanel.Dock="Top" Text="Resources" Style="{StaticResource H2}" />
                             <TextBlock DockPanel.Dock="Top" Style="{StaticResource Dim}" FontSize="12" Margin="0,0,0,10" Text="The entities referenced by the fiches. Fixed = one for the whole submission (employer, contact). Per row = one per source row (employees), de-duplicated by key." />
                             <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+                                <TextBlock Text="Order in the generated file" Style="{StaticResource Label}" />
+                                <ComboBox ItemsSource="{Binding ResourceOrderOptions}" SelectedValuePath="Value" DisplayMemberPath="Label"
+                                          SelectedValue="{Binding ResourceOrder}" Margin="0,0,0,10"
+                                          ToolTip="Resources are always written before the fiches. Choose their order: as in this list (use ▲▼), by type, or in the order the fiches use them." />
                                 <TextBlock Text="Add a resource" Style="{StaticResource Label}" />
                                 <Button Style="{StaticResource MenuButton}" Command="{Binding AddResourceCommand}" CommandParameter="person" ToolTip="Beneficiaries — one per row of the source">
                                     <StackPanel Orientation="Horizontal">
@@ -558,6 +562,13 @@
                                                 <Button DockPanel.Dock="Right" Style="{StaticResource BinButton}" VerticalAlignment="Center" ToolTip="{Binding BinTooltip}"
                                                         Command="{Binding DataContext.RemoveResourceCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"
                                                         CommandParameter="{Binding}" />
+                                                <!-- Ordre dans la liste = ordre dans le fichier (option « As in this list ») -->
+                                                <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center" Margin="4,0,0,0">
+                                                    <Button Content="▲" Style="{StaticResource GhostButton}" Margin="0" Padding="5,0" FontSize="9" ToolTip="Move up (earlier in the file)"
+                                                            Command="{Binding DataContext.MoveResourceUpCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}" />
+                                                    <Button Content="▼" Style="{StaticResource GhostButton}" Margin="0" Padding="5,0" FontSize="9" ToolTip="Move down (later in the file)"
+                                                            Command="{Binding DataContext.MoveResourceDownCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}" />
+                                                </StackPanel>
                                                 <StackPanel>
                                                     <TextBlock Text="{Binding Display}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                                                     <TextBlock Text="{Binding Summary}" Style="{StaticResource Dim}" FontSize="11" MaxHeight="30" TextTrimming="CharacterEllipsis" />

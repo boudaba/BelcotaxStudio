@@ -285,6 +285,32 @@ Console.WriteLine("\n== Règles d'anonymisation ==");
     vm.Anonymize = false;
 }
 
+Console.WriteLine("\n== Ordre des ressources dans le fichier ==");
+{
+    string Kinds(GenerationResult r) => string.Join("", r.Lines.TakeWhile(l => l.Kind != LineKind.Fiche).Select(l => l.Kind switch { LineKind.Contact => 'C', LineKind.Organisation => 'O', LineKind.Person => 'P', _ => '?' }));
+    Check(vm.ResourceOrder == ResourceOrder.ResourceList, "par défaut : ordre de la liste Resources");
+    var before = vm.GenerateAsync().Result!;
+    Check(before.Lines.SkipWhile(l => l.Kind != LineKind.Fiche).All(l => l.Kind == LineKind.Fiche), "ressources toujours avant les fiches");
+    var names = vm.Resources.Select(r => r.Name).ToList();
+    // Personnes en premier : ▲ deux fois
+    var people = vm.Resources.First(r => r.Kind == LineKind.Person);
+    vm.MoveResourceUpCommand.Execute(people); vm.MoveResourceUpCommand.Execute(people);
+    Check(vm.Resources[0] == people && vm.Profile.Resources[0] == people.Model, "▲▲ : bénéficiaires en tête de liste");
+    var moved = vm.GenerateAsync().Result!;
+    Check(Kinds(moved).StartsWith("PPP") && Kinds(moved).EndsWith("CO"), "fichier dans l'ordre de la liste : " + Kinds(moved));
+    var persons = moved.Lines.Where(l => l.Kind == LineKind.Person).Select(l => l.Origin).ToList();
+    Check(persons.SequenceEqual(persons.OrderBy(o => int.Parse(System.Text.RegularExpressions.Regex.Match(o, @"\d+$").Value))), "lignes de la source dans l'ordre : " + string.Join(", ", persons));
+    vm.ResourceOrder = ResourceOrder.ByType;
+    Check(Kinds(vm.GenerateAsync().Result!).StartsWith("COP"), "par type : " + Kinds(vm.GenerateAsync().Result!));
+    vm.ResourceOrder = ResourceOrder.FirstUse;
+    Check(Kinds(vm.GenerateAsync().Result!).Length == Kinds(before).Length, "ordre d'utilisation : " + Kinds(vm.GenerateAsync().Result!));
+    // Retour à l'ordre initial, enregistré
+    vm.ResourceOrder = ResourceOrder.ResourceList;
+    vm.MoveResourceDownCommand.Execute(people); vm.MoveResourceDownCommand.Execute(people);
+    Check(vm.Resources.Select(r => r.Name).SequenceEqual(names), "▼▼ : ordre initial");
+    vm.SaveCommand.Execute(null);
+}
+
 Console.WriteLine("\n== Ressources partagées entre types de fiche ==");
 {
     var debtor = vm.Resources.First(r => r.Model.Name == "Debtor");

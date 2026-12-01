@@ -197,6 +197,17 @@ public sealed class FicheMapping : TargetMapping
 }
 
 /// <summary>Configuration complète, enregistrée en .json.</summary>
+/// <summary>Ordre des ressources dans le fichier généré (toujours avant les fiches qui les référencent).</summary>
+public enum ResourceOrder
+{
+    /// <summary>Ordre de la liste de l'onglet Resources (▲▼), puis les entrées de l'annuaire ; lignes de la source dans l'ordre.</summary>
+    ResourceList,
+    /// <summary>Par type : contacts, puis organisations, puis personnes.</summary>
+    ByType,
+    /// <summary>Dans l'ordre où les fiches les utilisent.</summary>
+    FirstUse
+}
+
 public sealed class Profile
 {
     public int Version { get; set; } = 1;
@@ -206,6 +217,8 @@ public sealed class Profile
     public List<SourceDefinition> Sources { get; set; } = new();
     public List<ResourceMapping> Resources { get; set; } = new();
     public List<FicheMapping> Fiches { get; set; } = new();
+    /// <summary>Ordre des ressources dans le fichier généré.</summary>
+    public ResourceOrder ResourceOrder { get; set; } = ResourceOrder.ResourceList;
 
     public static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -929,6 +942,10 @@ public sealed class Generator
         var ficheLines = new List<GeneratedLine>();
         var usedResources = new HashSet<Guid>();
         var directoryLines = new Dictionary<Guid, GeneratedLine>();
+        // Pour l'ordre des ressources : groupe (position dans la liste Resources / l'annuaire) et ordre d'apparition
+        var order = new Dictionary<GeneratedLine, (int Group, int Seq)>();
+        int GroupOf(ResourceMapping rm) => _profile.Resources.IndexOf(rm);
+        void Track(GeneratedLine l, int group) => order[l] = (group, order.Count);
 
         var fiches = _profile.Fiches.Where(f => f.Enabled).ToList();
         IncomeYear ??= fiches.Select(f => TargetSchema.YearOf(f.S)).FirstOrDefault(y => y != null);
@@ -965,6 +982,7 @@ public sealed class Generator
                             fl = BuildLine(rm, rctx, null);
                             fixedLines[id] = fl;
                             resourceLines.Add(fl);
+                            Track(fl, GroupOf(rm));
                         }
                         return fl.Key;
                     }
@@ -979,6 +997,7 @@ public sealed class Generator
                     {
                         perRow[line.Key!] = (line, id);
                         resourceLines.Add(line);
+                        Track(line, GroupOf(rm));
                     }
                     return line.Key;
                 }
@@ -996,6 +1015,7 @@ public sealed class Generator
                         else if (resourceLines.Any(l => l.Key == dl.Key && !ReferenceEquals(l, dl)))
                             dl.Warnings.Add($"Same key \"{dl.Key}\" as another resource of this file: give the Directory entry its own key");
                         resourceLines.Add(dl);
+                        Track(dl, _profile.Resources.Count + Directory.ToList().IndexOf(entry));
                     }
                     return dl.Key;
                 }
@@ -1008,8 +1028,14 @@ public sealed class Generator
         foreach (var rm in _profile.Resources.Where(r => !usedResources.Contains(r.Id)))
             result.Warnings.Add($"Resource \"{rm.Name}\" is not used by any fiche: it is not exported");
 
-        // Ressources d'abord (contacts, organisations, personnes), puis les fiches
-        result.Lines.AddRange(resourceLines.OrderBy(l => l.Kind switch { LineKind.Contact => 0, LineKind.Organisation => 1, _ => 2 }));
+        // Ressources d'abord (dans l'ordre choisi), puis les fiches
+        int KindRank(GeneratedLine l) => l.Kind switch { LineKind.Contact => 0, LineKind.Organisation => 1, _ => 2 };
+        result.Lines.AddRange(_profile.ResourceOrder switch
+        {
+            ResourceOrder.ByType => resourceLines.OrderBy(KindRank).ThenBy(l => order[l].Group).ThenBy(l => order[l].Seq),
+            ResourceOrder.FirstUse => resourceLines.OrderBy(l => order[l].Seq),
+            _ => resourceLines.OrderBy(l => order[l].Group).ThenBy(l => order[l].Seq)
+        });
         result.Lines.AddRange(ficheLines);
         for (var i = 0; i < result.Lines.Count; i++) result.Lines[i].Index = i + 1;
         if (Anonymizer != null) result.Warnings.Insert(0, Anonymizer.Notice);

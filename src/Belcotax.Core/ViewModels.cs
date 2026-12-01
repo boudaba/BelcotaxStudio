@@ -2006,6 +2006,7 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
 
     private void LoadProfileIntoView()
     {
+        OnPropertyChanged(nameof(ResourceOrder));
         Sources.Clear();
         foreach (var s in _profile.Sources) Sources.Add(new SourceViewModel(s, Dialogs, this));
         SelectedSource = Sources.FirstOrDefault();
@@ -2088,6 +2089,48 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
         Resources.Add(vm);
         SelectedResource = vm;
         OnResourcesRenamed();
+        MarkDirty();
+    }
+
+    // ---------- Ordre des ressources dans le fichier ----------
+
+    public IReadOnlyList<Option<ResourceOrder>> ResourceOrderOptions { get; } = new[]
+    {
+        new Option<ResourceOrder>(ResourceOrder.ResourceList, "As in this list (▲▼)"),
+        new Option<ResourceOrder>(ResourceOrder.ByType, "By type: contacts, organisations, persons"),
+        new Option<ResourceOrder>(ResourceOrder.FirstUse, "In the order the fiches use them")
+    };
+
+    /// <summary>Ordre des ressources dans le fichier généré (enregistré avec la configuration du type de fiche).</summary>
+    public ResourceOrder ResourceOrder
+    {
+        get => _profile.ResourceOrder;
+        set
+        {
+            if (_profile.ResourceOrder == value) return;
+            _profile.ResourceOrder = value;
+            OnPropertyChanged();
+            MarkDirty();
+            if (_tab == 3 && _format != null) _lastCommand = Guard(() => GenerateAsync());
+        }
+    }
+
+    public RelayCommand MoveResourceUpCommand => _resUp ??= new RelayCommand(p => MoveResource(p as MappingViewModel ?? _selectedResource, -1));
+    public RelayCommand MoveResourceDownCommand => _resDown ??= new RelayCommand(p => MoveResource(p as MappingViewModel ?? _selectedResource, +1));
+    private RelayCommand? _resUp, _resDown;
+
+    /// <summary>Déplace une ressource dans la liste (et donc dans le fichier quand l'ordre suit la liste).</summary>
+    public void MoveResource(MappingViewModel? vm, int delta)
+    {
+        if (vm?.Model is not ResourceMapping rm) return;
+        var i = _profile.Resources.IndexOf(rm);
+        var j = i + delta;
+        if (i < 0 || j < 0 || j >= _profile.Resources.Count) return;
+        _profile.Resources.RemoveAt(i);
+        _profile.Resources.Insert(j, rm);
+        var vi = Resources.IndexOf(vm);
+        if (vi >= 0 && vi + delta >= 0 && vi + delta < Resources.Count) Resources.Move(vi, vi + delta);
+        SelectedResource = vm;
         MarkDirty();
     }
 
