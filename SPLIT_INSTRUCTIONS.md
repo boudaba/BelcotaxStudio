@@ -12,7 +12,7 @@
 1. **Aucun changement de comportement.** Pas de correction de bug, pas de renommage de variable, pas d'« amélioration » au passage. Si vous voyez un problème, notez-le à la fin du travail, ne le corrigez pas.
 2. **Ne renommez aucun membre public** (classes, propriétés, commandes, méthodes).
    - Le XAML se lie aux propriétés **par leur nom, sous forme de texte** (`{Binding ShareLabel}`). Un renommage ne provoque **aucune erreur de compilation**, mais l'écran cesse de fonctionner.
-   - Les réglages et les configurations sont enregistrés en JSON **avec les noms des propriétés** : `AppSettings`, `Profile`, `FieldMapping`, `ResourceMapping`, `SharedResources`, `CountryMapping`. Un renommage rendrait illisibles les fichiers des utilisateurs, dans `%AppData%\BelcotaxStudio\`.
+   - Les réglages et les configurations sont enregistrés en JSON **avec les noms des propriétés** : `AppSettings`, `Profile`, `FieldMapping`, `ResourceMapping`, `SharedResources`, `CountryMapping`. Un renommage rendrait illisibles les fichiers des utilisateurs, dans le dossier `Data` à côté du .exe (ou `%AppData%\BelcotaxStudio\`, voir `AppFolders`).
 3. **Gardez l'espace de noms unique `Belcotax.Core`** pour tout le projet Core, et `Belcotax.Studio` pour le projet WPF. Les dossiers servent seulement à ranger les fichiers.
    - Ne créez pas de sous-espaces de noms (`Belcotax.Core.Schemas`…) : cela obligerait à toucher tous les `using` et tous les `xmlns` du XAML, et le Visual Studio de l'utilisateur proposera peut-être de les ajouter : refusez.
 4. **Le projet Core ne doit jamais dépendre de WPF.** Il cible `net8.0` (pas `net8.0-windows`) et doit continuer à compiler et à se tester sous Linux. Rien de `System.Windows` ne doit y entrer.
@@ -34,8 +34,8 @@ dotnet tests/Belcotax.Tests/bin/Debug/net8.0/Belcotax.Tests.dll src/Belcotax.Stu
 ```
 
 - La dernière ligne doit être **`Tous les tests sont passés.`** et le code de sortie doit valoir 0.
-- Comptez les vérifications réussies : `… | grep -c "  ✓"`. Le nombre ne doit **jamais diminuer** par rapport à celui d'avant le découpage, qui était de **158** au moment d'écrire ces lignes.
-- Les tests écrivent des réglages dans le dossier de l'utilisateur. Pour partir d'un état vierge sous Linux : `HOME=$(mktemp -d) dotnet tests/…`.
+- Comptez les vérifications réussies : `… | grep -c "  ✓"`. Le nombre ne doit **jamais diminuer** par rapport à celui d'avant le découpage, qui était de **170** au moment d'écrire ces lignes.
+- Les tests écrivent leurs réglages dans un dossier `Data` temporaire, créé à chaque exécution (variable d'environnement `BELCOTAX_DATA`, posée au début de `Program.cs`) : chaque lancement part d'un état vierge.
 - Les lignes `✗` *sans* le mot `ÉCHEC` sont normales : ce sont des erreurs volontaires présentes dans les données d'exemple.
 
 ### Interface WPF (Windows uniquement)
@@ -83,7 +83,8 @@ src/Belcotax.Core/
 │  ├─ Progress.cs                    ← WorkProgress, ProgressReporter, ProgressStream (internal)
 │  └─ NaturalComparer.cs             ← NaturalComparer
 ├─ Settings/
-│  └─ AppSettings.cs                 ← AppSettings, WindowBounds
+│  ├─ AppSettings.cs                 ← AppSettings, WindowBounds
+│  └─ AppFolders.cs                  ← AppFolders (dossier Data, migration, chemins relatifs)
 ├─ Schemas/
 │  ├─ SchemaStore.cs                 ← SchemaStore, ValidationError
 │  ├─ SchemaValidator.cs             ← SchemaValidator

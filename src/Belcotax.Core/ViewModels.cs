@@ -72,6 +72,107 @@ public interface IDialogService
     void Info(string message);
     bool Confirm(string message);
     void CopyToClipboard(string text);
+    /// <summary>Ouvre un dossier dans l'explorateur de fichiers.</summary>
+    void OpenFolder(string path);
+}
+
+/// <summary>
+/// Dossier des données de l'application : préférences (settings.json), configurations par format (configs\),
+/// codes pays (countries.json), ressources partagées (shared-resources.json) et zips des schémas du SPF.
+/// Par défaut « Data » à côté de BelcotaxStudio.exe (application portable : on copie le dossier, tout suit).
+/// Si le dossier du .exe n'est pas accessible en écriture (ex. Program Files) : %AppData%\BelcotaxStudio.
+/// La variable d'environnement BELCOTAX_DATA permet d'imposer un autre dossier (tests).
+/// </summary>
+public static class AppFolders
+{
+    private static readonly Lazy<string> _data = new(Resolve);
+
+    public static string Data => _data.Value;
+
+    /// <summary>Le dossier Data est à côté du .exe (sinon : AppData).</summary>
+    public static bool IsPortable => string.Equals(Path.GetFullPath(Data).TrimEnd(Path.DirectorySeparatorChar),
+                                                   Path.GetFullPath(PortableFolder).TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase);
+
+    public static string PortableFolder => Path.Combine(AppContext.BaseDirectory, "Data");
+
+    /// <summary>Ancien emplacement (versions précédentes) : %AppData%\BelcotaxStudio.</summary>
+    public static string LegacyFolder
+    {
+        get
+        {
+            // GetFolderPath renvoie "" si le dossier n'existe pas : jamais de chemin relatif au dossier courant
+            var root = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData, Environment.SpecialFolderOption.Create);
+            if (string.IsNullOrEmpty(root)) root = Path.GetTempPath();
+            return Path.Combine(root, "BelcotaxStudio");
+        }
+    }
+
+    private static string Resolve()
+    {
+        if (Environment.GetEnvironmentVariable("BELCOTAX_DATA") is { Length: > 0 } forced)
+        {
+            Directory.CreateDirectory(forced);
+            return forced;
+        }
+        if (IsWritable(PortableFolder))
+        {
+            Migrate(LegacyFolder, PortableFolder);
+            return PortableFolder;
+        }
+        return LegacyFolder;
+    }
+
+    private static bool IsWritable(string folder)
+    {
+        try
+        {
+            Directory.CreateDirectory(folder);
+            var probe = Path.Combine(folder, $".write-test-{Guid.NewGuid():N}");
+            File.WriteAllText(probe, "");
+            File.Delete(probe);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException) { return false; }
+    }
+
+    /// <summary>
+    /// Premier lancement avec le dossier Data : reprend les préférences et configurations de l'ancien emplacement
+    /// (copie, l'ancien dossier n'est pas touché). Ne fait rien si Data contient déjà des préférences.
+    /// </summary>
+    public static bool Migrate(string legacy, string data)
+    {
+        if (!Directory.Exists(legacy) || File.Exists(Path.Combine(data, "settings.json"))) return false;
+        if (!File.Exists(Path.Combine(legacy, "settings.json")) && !Directory.Exists(Path.Combine(legacy, "configs"))) return false;
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(legacy, "*", SearchOption.AllDirectories))
+            {
+                var target = Path.Combine(data, Path.GetRelativePath(legacy, file));
+                if (File.Exists(target)) continue;
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                File.Copy(file, target);
+            }
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    /// <summary>Chemin enregistré dans les préférences : relatif s'il est dans Data (le dossier peut être déplacé).</summary>
+    public static string ToStored(string path)
+    {
+        var full = Path.GetFullPath(path);
+        var rel = Path.GetRelativePath(Data, full);
+        return rel.StartsWith("..") || Path.IsPathRooted(rel) ? full : rel;
+    }
+
+    /// <summary>Chemin réel d'un chemin enregistré (relatif = dans Data).</summary>
+    public static string FromStored(string stored) => Path.IsPathRooted(stored) ? stored : Path.Combine(Data, stored);
+
+    public static bool IsInData(string path)
+    {
+        var rel = Path.GetRelativePath(Data, Path.GetFullPath(path));
+        return !rel.StartsWith("..") && !Path.IsPathRooted(rel);
+    }
 }
 
 /// <summary>Préférences locales : derniers fichiers utilisés.</summary>
@@ -97,18 +198,11 @@ public sealed class AppSettings
     public int? ExportMaxFiches { get; set; }
     /// <summary>Taille et position de la fenêtre à la dernière fermeture.</summary>
     public WindowBounds? Window { get; set; }
+    /// <summary>Zips du dossier Data déjà vus : seuls les nouveaux sont chargés automatiquement au démarrage.</summary>
+    public List<string>? KnownDataZips { get; set; }
 
-    /// <summary>%AppData%\BelcotaxStudio : préférences et configurations par format.</summary>
-    public static string Folder
-    {
-        get
-        {
-            // GetFolderPath renvoie "" si le dossier n'existe pas : jamais de chemin relatif au dossier courant
-            var root = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData, Environment.SpecialFolderOption.Create);
-            if (string.IsNullOrEmpty(root)) root = Path.GetTempPath();
-            return Path.Combine(root, "BelcotaxStudio");
-        }
-    }
+    /// <summary>Dossier Data (à côté du .exe) : préférences et configurations par format. Voir AppFolders.</summary>
+    public static string Folder => AppFolders.Data;
 
     private static string PathFile => Path.Combine(Folder, "settings.json");
 
@@ -122,6 +216,9 @@ public sealed class AppSettings
     {
         try
         {
+            // Zips déjà vus : fusion avec le fichier (une autre instance a pu en ajouter) — jamais de « nouveau » zip fantôme
+            if (File.Exists(PathFile) && JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(PathFile))?.KnownDataZips is { } onDisk)
+                KnownDataZips = (KnownDataZips ?? new()).Union(onDisk, StringComparer.OrdinalIgnoreCase).ToList();
             Directory.CreateDirectory(Path.GetDirectoryName(PathFile)!);
             File.WriteAllText(PathFile, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
         }
@@ -1539,7 +1636,7 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
         SaveCommand.Refresh();
     }
 
-    /// <summary>Dossier des configurations : une par type de fiche, toutes années (%AppData%\BelcotaxStudio\configs\281.10.json).</summary>
+    /// <summary>Dossier des configurations : une par type de fiche, toutes années (Data\configs\281.10.json).</summary>
     public static string ConfigFolder => Path.Combine(AppSettings.Folder, "configs");
 
     /// <summary>Fichier de configuration d'un type de fiche (« 281.10 ») — ou d'un ancien « $s ».</summary>
@@ -1683,11 +1780,22 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
     public void Start()
     {
         var saved = (_settings.SchemaPaths ?? (_settings.LastSchemas is string ls ? new List<string> { ls } : new List<string>()))
-            .Where(p => File.Exists(p) || Directory.Exists(p)).ToList();
+            .Select(AppFolders.FromStored)
+            .Where(p => File.Exists(p) || Directory.Exists(p))
+            // Zips des versions précédentes restés ailleurs (bureau…) : copiés une fois dans Data, lus depuis là
+            .Select(p => File.Exists(p) && p.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) ? ImportZip(p) : p)
+            .ToList();
+        // Zips nouvellement déposés dans le dossier Data : chargés automatiquement (une nouvelle année = déposer son zip).
+        // Ceux déjà vus et retirés ou remplacés par l'utilisateur ne reviennent pas ; un fichier identique n'est pas chargé deux fois.
+        var known = new HashSet<string>(_settings.KnownDataZips ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
+        foreach (var zip in DataZips())
+            if (!known.Contains(Path.GetFileName(zip)) && !saved.Any(p => SamePath(p, zip) || SameContent(p, zip))) saved.Add(zip);
         if (saved.Count == 0)
             saved = new[] { Path.Combine(AppContext.BaseDirectory, "161-schemas-preproduction-bow.zip"), Path.Combine(AppContext.BaseDirectory, "schemas.zip") }
                 .Where(File.Exists).Take(1).ToList();
         if (saved.Count > 0) LoadSchemas(saved, quiet: true);
+        _settings.KnownDataZips = DataZips().Select(Path.GetFileName).ToList()!;
+        _settings.Save();
 
         // Dernier format (titre « 281.10 », ou ancien « $s ») dans l'année sélectionnée
         var lastTitle = _settings.LastFormat is string last ? (_catalog?.Find(last)?.Title ?? last) : null;
@@ -1702,23 +1810,81 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
 
     // ---------- Schémas ----------
 
+    /// <summary>Dossier des données (préférences, configurations, zips) : « Data » à côté du .exe.</summary>
+    public string DataFolder => AppFolders.Data;
+
+    public string DataFolderInfo => AppFolders.IsPortable
+        ? $"{AppFolders.Data} — settings, configurations, country codes, shared resources and schema zips. Copy this folder to move everything to another PC."
+        : $"{AppFolders.Data} — the folder next to BelcotaxStudio.exe is read-only (e.g. Program Files), so the user profile is used instead.";
+
+    public RelayCommand OpenDataFolderCommand => _openData ??= new RelayCommand(() => Dialogs.OpenFolder(AppFolders.Data));
+    private RelayCommand? _openData;
+
+    private static IEnumerable<string> DataZips() =>
+        Directory.Exists(AppFolders.Data)
+            ? Directory.GetFiles(AppFolders.Data, "*.zip").OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
+            : Enumerable.Empty<string>();
+
+    private static bool SameContent(string a, string b)
+    {
+        try
+        {
+            var (fa, fb) = (new FileInfo(a), new FileInfo(b));
+            return fa.Exists && fb.Exists && fa.Length == fb.Length && File.ReadAllBytes(a).AsSpan().SequenceEqual(File.ReadAllBytes(b));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    private static bool SamePath(string a, string b) =>
+        string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+
+    /// <summary>
+    /// Zip choisi ailleurs : copié dans le dossier Data, puis lu depuis là (l'application ne dépend plus de l'original).
+    /// Retourne le chemin dans Data, ou l'original si la copie est impossible.
+    /// </summary>
+    private string ImportZip(string path)
+    {
+        if (AppFolders.IsInData(path)) return path;
+        try
+        {
+            // Déjà présent dans Data (même contenu, même sous un autre nom) : on le réutilise
+            if (DataZips().FirstOrDefault(z => SameContent(z, path)) is { } existing) return existing;
+            var target = Path.Combine(AppFolders.Data, Path.GetFileName(path));
+            if (File.Exists(target) && !File.ReadAllBytes(target).AsSpan().SequenceEqual(File.ReadAllBytes(path)))
+                target = Path.Combine(AppFolders.Data, $"{Path.GetFileNameWithoutExtension(path)}-{DateTime.Now:yyyyMMdd-HHmmss}.zip");
+            if (!File.Exists(target))
+            {
+                using var src = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var dst = new FileStream(target, FileMode.CreateNew, FileAccess.Write);
+                src.CopyTo(dst);
+            }
+            return target;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Status = $"Could not copy the zip into {AppFolders.Data} ({ex.Message}): it is read from its current location.";
+            return path;
+        }
+    }
+
     private void BrowseSchemas()
     {
         var path = Dialogs.OpenFile("Belcotax schema zip (SPF Finances)", "Belcotax schemas (*.zip)|*.zip");
-        if (path != null) LoadSchemas(path, quiet: false);
+        if (path != null) LoadSchemas(ImportZip(path), quiet: false);
     }
 
     /// <summary>Ajoute le zip d'une autre année de revenus (les zips déjà chargés sont conservés).</summary>
     public RelayCommand AddSchemasCommand => _addSchemas ??= new RelayCommand(() =>
     {
         var path = Dialogs.OpenFile("Add the schema zip of another income year", "Belcotax schemas (*.zip)|*.zip");
-        if (path != null) LoadSchemas(SchemaFiles.Append(path).ToList(), quiet: false);
+        if (path != null) LoadSchemas(SchemaFiles.Append(ImportZip(path)).Distinct().ToList(), quiet: false);
     });
     private RelayCommand? _addSchemas;
 
     public RelayCommand RemoveSchemasCommand => _removeSchemas ??= new RelayCommand(p =>
     {
         if (p is not string path || SchemaFiles.Count <= 1) { Dialogs.Info("At least one schema zip is needed."); return; }
+        // Le fichier reste dans Data (déjà connu : il ne sera pas rechargé au démarrage)
         LoadSchemas(SchemaFiles.Where(x => x != path).ToList(), quiet: false);
     });
     private RelayCommand? _removeSchemas;
@@ -1731,8 +1897,13 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
         try
         {
             _catalog = SchemaCatalog.Load(paths, _settings.Lang);
-            _settings.SchemaPaths = paths.ToList();
-            _settings.LastSchemas = paths[0];
+            // Relatifs au dossier Data quand ils y sont : le dossier de l'application peut être déplacé
+            _settings.SchemaPaths = paths.Select(AppFolders.ToStored).ToList();
+            _settings.LastSchemas = _settings.SchemaPaths[0];
+            // Zips de Data passés par l'application : connus, ils ne seront plus « nouveaux » au démarrage
+            var known = _settings.KnownDataZips ??= new List<string>();
+            foreach (var p in paths.Where(AppFolders.IsInData).Select(Path.GetFileName))
+                if (p != null && !known.Contains(p, StringComparer.OrdinalIgnoreCase)) known.Add(p);
             _settings.Save();
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or System.Text.Json.JsonException or UnauthorizedAccessException)

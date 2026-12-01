@@ -14,7 +14,7 @@
     <ProjectReference Include="..\Belcotax.Core\Belcotax.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <!-- Déposez le zip des schémas du SPF à côté du .csproj : il sera copié à côté de l'exécutable -->
-    <None Include="*.zip" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Zips des schémas du SPF déposés à côté du .csproj : copiés dans le dossier Data de l'exécutable (chargés au démarrage) -->
+    <None Include="*.zip" Link="Data\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

@@ -3,7 +3,10 @@
 using Belcotax.Core;
 using System.Text.Json.Nodes;
 
-var zip = args[0]; var examples = args[1];
+var zip = Path.GetFullPath(args[0]); var examples = args[1];
+// Dossier Data propre aux tests (sinon : « Data » à côté de l'exécutable des tests)
+var dataDir = Directory.CreateTempSubdirectory("belcotax-data").FullName;
+Environment.SetEnvironmentVariable("BELCOTAX_DATA", dataDir);
 var csv = Path.Combine(examples, "paie-2026.csv");
 var outDir = Directory.CreateTempSubdirectory("belcotax-tests").FullName;
 Console.WriteLine("== Session dans l'interface (CSV) ==");
@@ -641,6 +644,72 @@ Console.WriteLine("\n== Source ouverte dans Excel : lecture seule partagée ==")
     Check(File.ReadAllBytes(opened).SequenceEqual(before), "fichier source jamais modifié par l'application");
 }
 
+Console.WriteLine("\n== Dossier Data ==");
+{
+    Check(AppFolders.Data == dataDir && AppSettings.Folder == dataDir && File.Exists(Path.Combine(dataDir, "settings.json"))
+          && Directory.Exists(Path.Combine(dataDir, "configs")) && File.Exists(Path.Combine(dataDir, "shared-resources.json")),
+          "préférences, configurations et ressources partagées enregistrées dans Data");
+    Check(CountryTable.FilePath == Path.Combine(dataDir, "countries.json"), "codes pays dans Data");
+    vm.OpenDataFolderCommand.Execute(null);
+    Check(dlg.OpenedFolder == dataDir && vm.DataFolderInfo.StartsWith(dataDir), "« Open folder » ouvre le dossier Data");
+
+    // Chemins relatifs : le dossier de l'application peut être déplacé
+    Check(AppFolders.ToStored(Path.Combine(dataDir, "x.zip")) == "x.zip" && AppFolders.FromStored("x.zip") == Path.Combine(dataDir, "x.zip")
+          && AppFolders.ToStored(zip) == zip, "chemins dans Data enregistrés en relatif, les autres en absolu");
+
+    // Migration depuis l'ancien emplacement (%AppData%\BelcotaxStudio)
+    var legacy = Path.Combine(outDir, "legacy");
+    Directory.CreateDirectory(Path.Combine(legacy, "configs"));
+    File.WriteAllText(Path.Combine(legacy, "settings.json"), "{}");
+    File.WriteAllText(Path.Combine(legacy, "configs", "281.10.json"), "{}");
+    var newData = Path.Combine(outDir, "newdata");
+    Check(AppFolders.Migrate(legacy, newData) && File.Exists(Path.Combine(newData, "settings.json")) && File.Exists(Path.Combine(newData, "configs", "281.10.json"))
+          && File.Exists(Path.Combine(legacy, "settings.json")), "migration : anciens fichiers copiés dans Data (l'ancien dossier reste intact)");
+    Check(!AppFolders.Migrate(legacy, newData), "migration faite une seule fois");
+
+    // Zip choisi ailleurs : copié dans Data et lu depuis là ; chemin enregistré en relatif
+    var outside = Path.Combine(outDir, "elsewhere", "schemas-spf.zip");
+    Directory.CreateDirectory(Path.GetDirectoryName(outside)!);
+    File.Copy(zip, outside, true);
+    dlg.NextOpen = outside;
+    vm.LoadSchemasCommand.Execute(null);
+    var inData = vm.SchemaFiles.Single();
+    var settingsJson = File.ReadAllText(Path.Combine(dataDir, "settings.json"));
+    Check(AppFolders.IsInData(inData) && settingsJson.Contains($"\"{Path.GetFileName(inData)}\"") && !settingsJson.Contains("elsewhere"),
+          $"zip choisi ailleurs : chargé depuis Data ({Path.GetFileName(inData)}), enregistré en relatif");
+    Check(Directory.GetFiles(dataDir, "*.zip").Count(z => File.ReadAllBytes(z).SequenceEqual(File.ReadAllBytes(outside))) == 1,
+          "même contenu déjà présent dans Data : pas de deuxième copie");
+    File.Delete(outside);
+
+    // Redémarrage : le zip de Data est chargé (même si l'original a disparu), sans doublon
+    var restarted = new MainViewModel(dlg);
+    restarted.Start();
+    Check(restarted.SchemaFiles.SequenceEqual(new[] { inData }) && restarted.HasCatalog, "redémarrage : schémas lus dans Data, une seule fois");
+
+    // Une nouvelle année = déposer son zip dans Data
+    var another = Path.Combine(dataDir, "annee-suivante.zip");
+    File.Copy(zip, another, true);
+    using (var z = System.IO.Compression.ZipFile.Open(another, System.IO.Compression.ZipArchiveMode.Update))
+        using (var w = new StreamWriter(z.CreateEntry("lisez-moi.txt").Open())) w.Write("autre version"); // contenu différent
+    var third = new MainViewModel(dlg);
+    third.Start();
+    Check(third.SchemaFiles.Count == 2 && third.SchemaFiles.Contains(another), "zip déposé dans Data : chargé au démarrage");
+
+    // Retirer un zip : il reste dans Data mais n'est plus chargé (déjà connu)
+    third.RemoveSchemasCommand.Execute(another);
+    var fourth = new MainViewModel(dlg);
+    fourth.Start();
+    Check(File.Exists(another) && fourth.SchemaFiles.SequenceEqual(new[] { inData }), "zip retiré : gardé dans Data mais plus chargé au démarrage");
+
+    // « Replace all » : les autres zips de Data ne reviennent pas
+    dlg.NextOpen = another;
+    fourth.LoadSchemasCommand.Execute(null);
+    var fifth = new MainViewModel(dlg);
+    fifth.Start();
+    Check(fifth.SchemaFiles.SequenceEqual(new[] { another }), "« Replace all » respecté au redémarrage");
+    fifth.LoadSchemas(inData, false);
+}
+
 Console.WriteLine("\n== Fenêtre : taille et position retenues ==");
 {
     vm.SaveWindow(new WindowBounds(120, 80, 1280, 760, true));
@@ -660,6 +729,8 @@ class FakeDialogs : IDialogService
     public void Info(string m) => LastInfo = m;
     public bool Confirm(string m) { Console.WriteLine($"[CONFIRM → {ConfirmAnswer}] {m.Split('\n')[0]}"); return ConfirmAnswer; }
     public void CopyToClipboard(string t) { }
+    public string? OpenedFolder;
+    public void OpenFolder(string path) => OpenedFolder = path;
 }
 
 class SyncProgress : IProgress<WorkProgress>

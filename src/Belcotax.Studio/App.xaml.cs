@@ -55,6 +55,19 @@ public sealed class WpfDialogService : IDialogService
         (Owner is null ? MessageBox.Show(message, Title, MessageBoxButton.YesNo, MessageBoxImage.Question)
                        : MessageBox.Show(Owner, message, Title, MessageBoxButton.YesNo, MessageBoxImage.Question)) == MessageBoxResult.Yes;
 
+    public void OpenFolder(string path)
+    {
+        try
+        {
+            Directory.CreateDirectory(path);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{path}\"") { UseShellExecute = true });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            Error($"Could not open the folder:\n{path}\n\n{ex.Message}");
+        }
+    }
+
     public void CopyToClipboard(string text)
     {
         try { Clipboard.SetText(text); }

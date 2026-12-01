@@ -98,7 +98,7 @@ public sealed class ResourceMapping : TargetMapping
 }
 
 /// <summary>
-/// Bibliothèque des ressources partagées (contact, débiteur…) : %AppData%\BelcotaxStudio\shared-resources.json.
+/// Bibliothèque des ressources partagées (contact, débiteur…) : Data\shared-resources.json (voir AppFolders).
 /// Une ressource garde le même identifiant dans toutes les configurations : les fiches qui y font référence restent liées.
 /// </summary>
 public sealed class SharedResources
@@ -1156,7 +1156,7 @@ public sealed class CountryMapping
 }
 
 /// <summary>
-/// Table des correspondances pays → code INS, enregistrée dans %AppData%\BelcotaxStudio\countries.json.
+/// Table des correspondances pays → code INS, enregistrée dans Data\countries.json (voir AppFolders).
 /// Pré-remplie avec la liste officielle (annexe 5 « Liste des codes pays », Sécurité sociale, version 2026/2) :
 /// nom français, code ISO et noms usuels en néerlandais / anglais pour les pays courants.
 /// </summary>
@@ -1339,14 +1339,7 @@ public sealed class CountryTable
         return t;
     }
 
-    public static string FilePath => Path.Combine(AppSettingsFolder(), "countries.json");
-
-    private static string AppSettingsFolder()
-    {
-        var root = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData, Environment.SpecialFolderOption.Create);
-        if (string.IsNullOrEmpty(root)) root = Path.GetTempPath();
-        return Path.Combine(root, "BelcotaxStudio");
-    }
+    public static string FilePath => Path.Combine(AppFolders.Data, "countries.json");
 
     public static CountryTable Load()
     {

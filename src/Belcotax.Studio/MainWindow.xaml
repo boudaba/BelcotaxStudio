@@ -791,9 +791,18 @@
                         <TextBlock Text="Preferences" Style="{StaticResource H1}" />
                     </DockPanel>
 
+                    <!-- Dossier Data : tout ce que l'application enregistre, à côté du .exe -->
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,16">
+                        <Button DockPanel.Dock="Right" Content="Open folder" Command="{Binding OpenDataFolderCommand}" Style="{StaticResource GhostButton}" Margin="12,0,0,0" VerticalAlignment="Top" />
+                        <StackPanel>
+                            <TextBlock Text="Data folder" Style="{StaticResource Label}" />
+                            <TextBlock Text="{Binding DataFolderInfo}" Style="{StaticResource Dim}" FontSize="11.5" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </DockPanel>
+
                     <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,18">
                         <StackPanel Margin="0,0,40,0">
-                            <TextBlock Text="SPF schemas (one zip per income year)" Style="{StaticResource Label}" />
+                            <TextBlock Text="SPF schemas (one zip per income year — zips in the Data folder are loaded at start)" Style="{StaticResource Label}" />
                             <TextBlock Text="{Binding SchemasLabel}" Margin="0,0,0,6" />
                             <ItemsControl ItemsSource="{Binding SchemaFiles}" Margin="0,0,0,6">
                                 <ItemsControl.ItemTemplate>
