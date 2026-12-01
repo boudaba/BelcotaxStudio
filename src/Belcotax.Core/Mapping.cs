@@ -672,6 +672,34 @@ public sealed class GenerationResult
     /// Seulement les <paramref name="count"/> premières fiches et les ressources qu'elles référencent (dans l'ordre d'origine) :
     /// pour un envoi de test. Le résultat garde les messages, mais n'est pas revalidé.
     /// </summary>
+    /// <summary>
+    /// Seulement les fiches sans erreur dont toutes les ressources référencées sont sans erreur, avec ces ressources.
+    /// <paramref name="skipped"/> : fiches écartées et la raison (pour le rapport).
+    /// </summary>
+    public GenerationResult OnlyValid(out List<(GeneratedLine Fiche, string Reason)> skipped)
+    {
+        skipped = new();
+        var resources = Lines.Where(l => l.Kind != LineKind.Fiche).ToList();
+        var byKey = resources.Where(r => r.Key != null).GroupBy(r => r.Key!).ToDictionary(g => g.Key, g => g.First());
+        var kept = new List<GeneratedLine>();
+        var needed = new HashSet<GeneratedLine>();
+        foreach (var f in Lines.Where(l => l.Kind == LineKind.Fiche))
+        {
+            var refs = StringValues(f.Json).Where(byKey.ContainsKey).Select(k => byKey[k]).Distinct().ToList();
+            var badRef = refs.FirstOrDefault(r => r.HasErrors);
+            if (f.HasErrors) skipped.Add((f, f.Errors[0]));
+            else if (badRef != null) skipped.Add((f, $"{badRef.Title} \"{badRef.Key}\": {badRef.Errors[0]}"));
+            else { kept.Add(f); foreach (var r in refs) needed.Add(r); }
+        }
+        if (skipped.Count == 0) return this;
+        var valid = new GenerationResult { Anonymized = Anonymized };
+        valid.Lines.AddRange(Lines.Where(l => needed.Contains(l) || kept.Contains(l)));
+        valid.Errors.AddRange(Errors);
+        valid.Warnings.AddRange(Warnings);
+        valid.Warnings.Add($"{skipped.Count} fiche(s) with errors left out of the export (see the -skipped.txt report)");
+        return valid;
+    }
+
     public GenerationResult Limit(int count)
     {
         var fiches = Lines.Where(l => l.Kind == LineKind.Fiche).ToList();

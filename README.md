@@ -43,6 +43,8 @@ Aucune dépendance NuGet : la lecture d'Excel (.xlsx), du CSV et la validation s
 
 **Recherche dans la Preview** : la zone 🔍 à côté du filtre n'affiche que les lignes qui contiennent le texte tapé (nom, valeur, montant, clé, code, origine, message). Majuscules et accents sont ignorés. Avec plusieurs mots, tous doivent se trouver dans la ligne. Le compteur indique, par exemple, « 3 of 340 lines ».
 
+**Écarter les fiches en erreur** (option d'export « Skip fiches with errors ») : les fiches en erreur ne sont pas exportées, ni celles dont le bénéficiaire, le débiteur ou le contact est en erreur (n° BCE ou n° national absent ou invalide, montant illisible…). Les ressources qui ne servent plus sont retirées aussi. Le reste est exporté normalement, et la liste des fiches écartées, avec leur ligne d'origine et la raison, est écrite dans `<fichier>-skipped.txt` à côté de l'export.
+
 **Envoi de test** (onglet Preview & export, « Export only the first N fiches ») : seules les N premières fiches sont exportées, avec le contact, le débiteur et les bénéficiaires qu'elles utilisent. Laissez vide pour tout exporter. Cette option se combine avec le découpage (« Max fiches per file ») et elle est retenue entre deux sessions.
 
 **Règles d'anonymisation et types de fiche** : les règles sont enregistrées une seule fois (`Data\anonymization.json`). Les règles générales valent pour tous les types de fiche. Les règles d'une ressource partagée ou d'une entrée de l'annuaire valent pour tous les types qui l'utilisent. Celles d'une ressource propre à un type, ou d'une fiche, ne valent que pour ce type.

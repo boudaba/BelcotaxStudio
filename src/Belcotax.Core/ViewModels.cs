@@ -198,6 +198,8 @@ public sealed class AppSettings
     public int? ExportMaxFiches { get; set; }
     /// <summary>Export : seulement les N premières fiches (null = toutes) — envoi de test.</summary>
     public int? ExportFicheLimit { get; set; }
+    /// <summary>Export : écarter les fiches en erreur (ou qui dépendent d'une ressource en erreur).</summary>
+    public bool ExportSkipInvalid { get; set; }
     /// <summary>Taille et position de la fenêtre à la dernière fermeture.</summary>
     public WindowBounds? Window { get; set; }
     /// <summary>Zips du dossier Data déjà vus : seuls les nouveaux sont chargés automatiquement au démarrage.</summary>
@@ -2764,6 +2766,13 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
         }
     }
 
+    /// <summary>Écarter de l'export les fiches en erreur (et celles qui dépendent d'une ressource en erreur).</summary>
+    public bool ExportSkipInvalid
+    {
+        get => _settings.ExportSkipInvalid;
+        set { if (_settings.ExportSkipInvalid == value) return; _settings.ExportSkipInvalid = value; _settings.Save(); OnPropertyChanged(); OnPropertyChanged(nameof(ExportPlan)); }
+    }
+
     /// <summary>Exporter seulement les N premières fiches (texte vide = toutes).</summary>
     public string ExportFicheLimit
     {
@@ -2784,9 +2793,16 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
         {
             var r = Preview.Result;
             if (r is null || r.Lines.Count == 0) return "";
+            var skippedInfo = "";
+            if (_settings.ExportSkipInvalid)
+            {
+                r = r.OnlyValid(out var sk);
+                if (sk.Count > 0) skippedInfo = $" — {sk.Count} fiche(s) with errors skipped";
+            }
             if (_settings.ExportFicheLimit is int lim) r = r.Limit(lim);
             var parts = r.Split(ExportSeparateResources, _settings.ExportMaxFiches);
             var limited = _settings.ExportFicheLimit is int l2 && Preview.Result!.FicheCount > l2 ? $" — first {l2} of {Preview.Result.FicheCount} fiches" : "";
+            limited += skippedInfo;
             return parts.Count == 1 ? $"Export: 1 file{limited}" : $"Export{limited}: {parts.Count} files ({string.Join(", ", parts.Select(p => $"{p.Suffix.TrimStart('-')}: {p.Lines.Count} lines"))})";
         }
     }
@@ -2881,7 +2897,14 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
         var result = await GenerateAsync();
         if (result is null || _format is null) return;
         if (result.Lines.Count == 0) { Dialogs.Error("Nothing to export: " + result.Verdict); return; }
-        if (result.HasStructuralErrors && !Dialogs.Confirm($"{result.Verdict}\n\nExport anyway? The SPF will probably reject the file.")) return;
+        // Fiches en erreur écartées : le reste part, la liste des écartées va dans un rapport
+        var skipped = new List<(GeneratedLine Fiche, string Reason)>();
+        if (ExportSkipInvalid)
+        {
+            result = result.OnlyValid(out skipped);
+            if (result.FicheCount == 0) { Dialogs.Error($"All {skipped.Count} fiche(s) have errors: nothing to export."); return; }
+        }
+        if (!ExportSkipInvalid && result.HasStructuralErrors && !Dialogs.Confirm($"{result.Verdict}\n\nExport anyway? The SPF will probably reject the file.")) return;
         if (result.Anonymized && !Dialogs.Confirm("Anonymization is on: persons and contacts contain fictitious data.\n\n" +
                                                   "This file is for tests or sharing only — do not send it to the SPF.\n\nExport the anonymized file?")) return;
         var path = Dialogs.SaveFile("Export the Belcotax file", "JSON Lines (*.jsonl)|*.jsonl",
@@ -2894,11 +2917,19 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
             var (separate, max) = (ExportSeparateResources, _settings.ExportMaxFiches);
             var files = await RunBusyAsync($"Writing {Path.GetFileName(path)}", p => result.Save(path, separate, max, p));
             if (files is null) { Status = "Export cancelled: no file was written."; return; }
+            string? report = null;
+            if (skipped.Count > 0)
+            {
+                report = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, Path.GetFileNameWithoutExtension(path) + "-skipped.txt");
+                File.WriteAllLines(report, new[] { $"{skipped.Count} fiche(s) left out of {Path.GetFileName(path)} because of errors:", "" }
+                    .Concat(skipped.Select(x => $"#{x.Fiche.Index}  {x.Fiche.Key}  ({x.Fiche.Origin})  →  {x.Reason}")), new System.Text.UTF8Encoding(true));
+            }
             Status = files.Count == 1
                 ? $"Exported: {files[0]} ({result.Lines.Count} lines, {result.FicheCount} fiches)."
                 : $"Exported {files.Count} files to {Path.GetDirectoryName(files[0])} ({result.FicheCount} fiches).";
             Dialogs.Info((files.Count == 1 ? "File exported:\n" : $"{files.Count} files exported (send them in this order):\n") +
-                         string.Join("\n", files.Select(Path.GetFileName)) + $"\n\nFolder: {Path.GetDirectoryName(files[0])}\n\n{result.Verdict}");
+                         string.Join("\n", files.Select(Path.GetFileName)) + $"\n\nFolder: {Path.GetDirectoryName(files[0])}\n\n{result.Verdict}" +
+                         (report != null ? $"\n\n{skipped.Count} fiche(s) with errors were left out — list: {Path.GetFileName(report)}" : ""));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

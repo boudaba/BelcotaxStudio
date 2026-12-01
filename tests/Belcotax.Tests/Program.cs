@@ -447,6 +447,27 @@ Console.WriteLine("\n== Verrou 🔒 sur une ressource ==");
     vm.SaveCommand.Execute(null);
 }
 
+Console.WriteLine("\n== Export sans les fiches en erreur ==");
+{
+    var full = vm.GenerateAsync().Result!;
+    var badFiches = full.Lines.Where(l => l.Kind == LineKind.Fiche && l.HasErrors).Count();
+    var byRes = full.Lines.Where(l => l.Kind == LineKind.Fiche && !l.HasErrors).Count(f => full.Lines.Any(r => r.Kind != LineKind.Fiche && r.HasErrors && f.Json.Any(kv => kv.Value?.ToString() == r.Key)));
+    var okResult = full.OnlyValid(out var sk);
+    Check(sk.Count == badFiches + byRes && sk.Count > 0 && okResult.FicheCount == full.FicheCount - sk.Count && !okResult.Lines.Any(l => l.HasErrors),
+          $"{full.FicheCount} fiches : {sk.Count} écartée(s) ({badFiches} en erreur, {byRes} par une ressource en erreur), {okResult.FicheCount} gardée(s), plus aucune ligne en erreur");
+    Check(sk.All(x => x.Reason.Length > 0), "raison : " + sk[0].Reason);
+    vm.ExportSkipInvalid = true;
+    Check(vm.ExportPlan.Contains("with errors skipped"), "plan : " + vm.ExportPlan);
+    var validDir = Path.Combine(outDir, "valid-only"); Directory.CreateDirectory(validDir);
+    dlg.NextSave = Path.Combine(validDir, "envoi.jsonl");
+    vm.ExportCommand.Execute(null); vm.WhenIdle().Wait();
+    var lines = File.ReadAllLines(Path.Combine(validDir, "envoi.jsonl"));
+    var report = Path.Combine(validDir, "envoi-skipped.txt");
+    Check(lines.Count(l => l.Contains("urn:f:d:")) == okResult.FicheCount && File.Exists(report) && File.ReadAllLines(report).Length == sk.Count + 2,
+          $"export : {okResult.FicheCount} fiche(s) ; rapport {Path.GetFileName(report)} ({sk.Count} écartée(s))");
+    vm.ExportSkipInvalid = false;
+}
+
 Console.WriteLine("\n== Ressources partagées entre types de fiche ==");
 {
     var debtor = vm.Resources.First(r => r.Model.Name == "Debtor");

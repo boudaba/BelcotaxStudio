@@ -684,6 +684,9 @@
                                         <TextBlock Text="Max fiches per file" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="4,0,6,0" />
                                         <TextBox Text="{Binding DataContext.ExportMaxFiches, RelativeSource={RelativeSource AncestorType=Window}, UpdateSourceTrigger=LostFocus}" Width="80" Tag="no limit"
                                                  ToolTip="Splits the fiches into several files. Without separate resources, each file also contains the persons and debtor its fiches need." />
+                                        <CheckBox Content="Skip fiches with errors" VerticalAlignment="Center" Margin="14,0,0,0"
+                                                  IsChecked="{Binding DataContext.ExportSkipInvalid, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                  ToolTip="Leaves out the fiches with errors, and the fiches whose beneficiary, debtor or contact has errors (e.g. missing company number). The others are exported; the left-out fiches are listed in a -skipped.txt report next to the file." />
                                         <TextBlock Text="Export only the first" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="14,0,6,0" />
                                         <TextBox Text="{Binding DataContext.ExportFicheLimit, RelativeSource={RelativeSource AncestorType=Window}, UpdateSourceTrigger=LostFocus}" Width="70" Tag="all"
                                                  ToolTip="Test submission: only the first N fiches are exported, with the contact, debtor and beneficiaries they use. Empty = all fiches." />
