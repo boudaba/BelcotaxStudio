@@ -2188,3 +2188,173 @@ public static class AnonymizationRules
         File.WriteAllText(FilePath, JsonSerializer.Serialize(new Settings { Rules = rules, Excluded = excluded?.ToList() ?? new() }, Profile.JsonOptions));
     }
 }
+
+// ===================== Registre des clés (d'une année à l'autre) =====================
+
+/// <summary>Une personne ou une organisation déjà déclarée : sa clé et ce qui permet de la reconnaître.</summary>
+public sealed class RegistryEntry : ObservableObject
+{
+    private string _key = "";
+
+    /// <summary>Clé envoyée au SPF (réutilisée les années suivantes). Modifiable dans la fenêtre du registre.</summary>
+    public string Key { get => _key; set => SetProperty(ref _key, value?.Trim() ?? ""); }
+    /// <summary>person ou organisation.</summary>
+    public string Kind { get; set; } = "person";
+    public string? Ssin { get; set; }
+    public string? Cbe { get; set; }
+    public string? FirstName { get; set; }
+    public string? LastName { get; set; }
+    /// <summary>Nom de l'organisation.</summary>
+    public string? Name { get; set; }
+    public string? BirthDate { get; set; }
+    public string? PostalCode { get; set; }
+    public int FirstYear { get; set; }
+    public int LastYear { get; set; }
+    /// <summary>Types de fiche où elle a été déclarée (281.10, 281.50…).</summary>
+    public List<string> Formats { get; set; } = new();
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string Display => Kind == "organisation" ? Name ?? "" : $"{LastName} {FirstName}".Trim();
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string Identifier => Ssin ?? Cbe ?? "—";
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string Years => FirstYear == LastYear ? $"{FirstYear}" : $"{FirstYear}–{LastYear}";
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string FormatsLabel => string.Join(", ", Formats);
+}
+
+/// <summary>
+/// Registre des clés (Data\registry.json) : à l'export, chaque personne et organisation y est notée avec sa clé ;
+/// à la génération suivante, la même personne / société reçoit la même clé (le SPF la reconnaît d'une année à l'autre).
+/// Reconnaissance : n° national, puis n° BCE, puis nom + prénom + date de naissance, puis nom + prénom (ou nom de
+/// l'organisation) s'il n'y a qu'une seule correspondance. En cas de doute, la clé n'est pas reprise (avertissement).
+/// </summary>
+public sealed class KeyRegistry
+{
+    public static string DefaultPath => System.IO.Path.Combine(AppFolders.Data, "registry.json");
+    public string Path { get; }
+    public List<RegistryEntry> Entries { get; private set; } = new();
+
+    public KeyRegistry(string path) => Path = path;
+
+    public static KeyRegistry Load(string? path = null)
+    {
+        var reg = new KeyRegistry(path ?? DefaultPath);
+        try
+        {
+            if (File.Exists(reg.Path))
+                reg.Entries = JsonSerializer.Deserialize<List<RegistryEntry>>(File.ReadAllText(reg.Path), Profile.JsonOptions) ?? new();
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { }
+        return reg;
+    }
+
+    public void Save()
+    {
+        Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path)!);
+        File.WriteAllText(Path, JsonSerializer.Serialize(Entries, Profile.JsonOptions));
+    }
+
+    /// <summary>Identité d'une ligne ressource (personne ou organisation), null pour les autres.</summary>
+    private static RegistryEntry? IdentityOf(GeneratedLine l)
+    {
+        string? S(params string[] path)
+        {
+            JsonNode? n = l.Json;
+            foreach (var p in path) n = n is JsonObject o ? o[p] : null;
+            return n switch { JsonArray a => string.Join(" ", a.Select(x => x?.ToString())), null => null, _ => n.ToString() } is { Length: > 0 } v ? v : null;
+        }
+        string? Digits(string? v) => v is null ? null : new string(v.Where(char.IsAsciiDigit).ToArray()) is { Length: > 0 } d ? d : null;
+        if (l.Kind == LineKind.Person)
+            return new RegistryEntry { Kind = "person", Ssin = Digits(S("i", "ssin")), Cbe = Digits(S("i", "cbein")), FirstName = S("fn"), LastName = S("ln"),
+                                       BirthDate = S("bd"), PostalCode = S("a", "p") };
+        if (l.Kind == LineKind.Organisation)
+            return new RegistryEntry { Kind = "organisation", Cbe = Digits(S("i", "cbein")),
+                                       Name = (l.Json["n"] as JsonObject)?.Select(kv => kv.Value?.ToString()).FirstOrDefault(v => !string.IsNullOrEmpty(v)),
+                                       PostalCode = S("a", "p") };
+        return null;
+    }
+
+    private static string N(string? v) => ValueConverter.Normalize(v ?? "");
+
+    /// <summary>Entrée du registre correspondant à l'identité, ou null (avec la raison si c'est ambigu).</summary>
+    public RegistryEntry? Find(RegistryEntry id, out string? ambiguity)
+    {
+        ambiguity = null;
+        var same = Entries.Where(e => e.Kind == id.Kind).ToList();
+        if (id.Ssin != null && same.FirstOrDefault(e => e.Ssin == id.Ssin) is { } bySsin) return bySsin;
+        if (id.Cbe != null && same.FirstOrDefault(e => e.Cbe == id.Cbe) is { } byCbe) return byCbe;
+        List<RegistryEntry> byName = id.Kind == "organisation"
+            ? same.Where(e => N(e.Name).Length > 0 && N(e.Name) == N(id.Name)).ToList()
+            : same.Where(e => N(e.LastName).Length > 0 && N(e.LastName) == N(id.LastName) && N(e.FirstName) == N(id.FirstName)).ToList();
+        // Un identifiant différent des deux côtés : ce n'est pas la même personne
+        byName = byName.Where(e => !(e.Ssin != null && id.Ssin != null && e.Ssin != id.Ssin) && !(e.Cbe != null && id.Cbe != null && e.Cbe != id.Cbe)).ToList();
+        if (id.BirthDate != null && byName.Where(e => e.BirthDate == id.BirthDate).ToList() is { Count: 1 } byBirth) return byBirth[0];
+        if (byName.Count > 1 && id.PostalCode != null && byName.Where(e => e.PostalCode == id.PostalCode).ToList() is { Count: 1 } byPc) return byPc[0];
+        if (byName.Count == 1) return byName[0];
+        if (byName.Count > 1) ambiguity = $"{byName.Count} entries named \"{id.Display}\" in the key registry and nothing to tell them apart (no national / company number)";
+        return null;
+    }
+
+    /// <summary>
+    /// Génération : reprend les clés du registre pour les personnes et organisations reconnues (fiches mises à jour).
+    /// Retourne le nombre de clés reprises.
+    /// </summary>
+    public int Apply(GenerationResult result)
+    {
+        if (result.Anonymized) return 0;
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        var used = 0;
+        foreach (var l in result.Lines.Where(l => l.Kind is LineKind.Person or LineKind.Organisation && l.Key != null))
+        {
+            var id = IdentityOf(l)!;
+            var e = Find(id, out var amb);
+            if (amb != null) { l.Warnings.Add($"Key not reused: {amb}"); continue; }
+            if (e is null || e.Key == l.Key || string.IsNullOrEmpty(e.Key)) continue;
+            // La clé du registre est déjà prise par une autre ligne de ce fichier : on ne fusionne pas sans le dire
+            if (result.Lines.Any(o => !ReferenceEquals(o, l) && o.Key == e.Key && o.Kind != LineKind.Fiche))
+            { l.Warnings.Add($"Key \"{e.Key}\" of the registry is already used by another line: kept \"{l.Key}\""); continue; }
+            map[l.Key!] = e.Key;
+            l.Warnings.Add($"Key \"{e.Key}\" reused from the key registry ({e.Years}) instead of \"{l.Key}\"");
+            l.Json["k"] = e.Key;
+            used++;
+        }
+        if (map.Count == 0) return 0;
+        // Références des fiches (b, d…) vers les clés remplacées
+        foreach (var f in result.Lines.Where(l => l.Kind == LineKind.Fiche))
+            foreach (var (prop, node) in f.Json.ToList())
+                if (prop != "k" && node is JsonValue v && v.TryGetValue<string>(out var s) && map.TryGetValue(s, out var nk))
+                    f.Json[prop] = nk;
+        return used;
+    }
+
+    /// <summary>Export : note (ou met à jour) chaque personne et organisation exportée avec sa clé.</summary>
+    public int Register(GenerationResult result, int year, string format)
+    {
+        if (result.Anonymized) return 0;
+        var added = 0;
+        foreach (var l in result.Lines.Where(l => l.Kind is LineKind.Person or LineKind.Organisation && l.Key != null && !l.HasErrors))
+        {
+            var id = IdentityOf(l)!;
+            var e = Entries.FirstOrDefault(x => x.Key == l.Key && x.Kind == id.Kind) ?? Find(id, out _);
+            if (e is null)
+            {
+                e = id;
+                e.Key = l.Key!;
+                e.FirstYear = year;
+                Entries.Add(e);
+                added++;
+            }
+            else
+            {
+                // Complète ce qui manquait (ex. n° national connu cette année)
+                e.Ssin ??= id.Ssin; e.Cbe ??= id.Cbe; e.BirthDate ??= id.BirthDate;
+                e.FirstName ??= id.FirstName; e.LastName ??= id.LastName; e.Name ??= id.Name; e.PostalCode = id.PostalCode ?? e.PostalCode;
+                if (e.FirstYear == 0 || year < e.FirstYear) e.FirstYear = year;
+            }
+            if (year > e.LastYear) e.LastYear = year;
+            if (!e.Formats.Contains(format)) e.Formats.Add(format);
+        }
+        return added;
+    }
+}

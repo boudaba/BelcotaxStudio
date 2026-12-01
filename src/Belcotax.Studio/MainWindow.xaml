@@ -353,6 +353,8 @@
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock Text="✓ auto-saved" Style="{StaticResource Dim}" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,14,0"
                                Visibility="{Binding HasFormat, Converter={StaticResource BoolToVis}}" />
+                    <Button Content="🗂  Key registry" Command="{Binding OpenRegistryCommand}"
+                            ToolTip="Keeps the keys of persons and organisations from one year to the next (optional)" />
                     <Button Content="🏢  Directory" Command="{Binding OpenDirectoryCommand}"
                             ToolTip="Companies, contacts and persons: add, edit, duplicate, delete. Choose them per row in a fiche with &quot;Directory (per row)&quot;." />
                     <Button Content="🌍  Country codes" Command="{Binding OpenCountriesCommand}"
@@ -1241,6 +1243,76 @@
                             </ContentControl.ContentTemplate>
                         </ContentControl>
                     </Grid>
+                </DockPanel>
+            </Border>
+        </Border>
+
+        <!-- ===== 🗂 Registre des clés ===== -->
+        <Border Grid.Row="0" Grid.RowSpan="3" Background="#CC0E0F11" Visibility="{Binding IsRegistryOpen, Converter={StaticResource BoolToVis}}">
+            <Border Style="{StaticResource Card}" Margin="50,36" MaxWidth="1250" Padding="22">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                        <Button DockPanel.Dock="Right" Content="Close" Command="{Binding CloseRegistryCommand}" Style="{StaticResource AccentButton}" Margin="0" IsCancel="True" />
+                        <TextBlock Text="🗂 Key registry" Style="{StaticResource H1}" />
+                    </DockPanel>
+                    <CheckBox DockPanel.Dock="Top" Content="Reuse the keys of persons and organisations from one year to the next" FontWeight="SemiBold" Margin="0,0,0,6"
+                              IsChecked="{Binding RegistryEnabled}" />
+                    <TextBlock DockPanel.Dock="Top" Style="{StaticResource Dim}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,10"
+                               Text="When this is on: at each export, every person and organisation sent is noted here with its key. At the next generation (e.g. the next income year), a person or company found here gets the same key, so the SPF recognises it — the fiches follow. Found by national number, then company number, then last name + first name + birth date, then name alone (or postal code) when there is only one match. When two entries cannot be told apart, the key is not reused and a warning says so." />
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                        <TextBlock DockPanel.Dock="Right" Text="{Binding RegistrySummary}" Style="{StaticResource Dim}" VerticalAlignment="Center" />
+                        <TextBox Text="{Binding RegistrySearch, UpdateSourceTrigger=PropertyChanged, Delay=250}" Width="320" HorizontalAlignment="Left" Tag="🔍 Search a name, key, number, postal code…" />
+                    </DockPanel>
+                    <DataGrid ItemsSource="{Binding RegistryEntries}" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" CanUserSortColumns="True"
+                              ScrollViewer.HorizontalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto">
+                        <DataGrid.Columns>
+                            <DataGridTemplateColumn Header="Key" SortMemberPath="Key" Width="170" MinWidth="100">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate><TextBox Text="{Binding Key, UpdateSourceTrigger=LostFocus}" FontFamily="{StaticResource MonoFont}" FontSize="12" ToolTip="Key sent to the SPF. You can correct it: it is used from the next generation." /></DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="Type" SortMemberPath="Kind" Width="100" MinWidth="60">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate><TextBlock Text="{Binding Kind}" VerticalAlignment="Center" Margin="6,0" TextTrimming="CharacterEllipsis" /></DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="Name" SortMemberPath="Display" Width="220" MinWidth="120">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate><TextBlock Text="{Binding Display}" VerticalAlignment="Center" Margin="6,0" TextTrimming="CharacterEllipsis" /></DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="National / company no." SortMemberPath="Identifier" Width="170" MinWidth="100">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate><TextBlock Text="{Binding Identifier}" VerticalAlignment="Center" Margin="6,0" TextTrimming="CharacterEllipsis" FontFamily="{StaticResource MonoFont}" /></DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="Birth date" SortMemberPath="BirthDate" Width="100" MinWidth="60">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate><TextBlock Text="{Binding BirthDate}" VerticalAlignment="Center" Margin="6,0" TextTrimming="CharacterEllipsis" /></DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="Postal code" SortMemberPath="PostalCode" Width="90" MinWidth="60">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate><TextBlock Text="{Binding PostalCode}" VerticalAlignment="Center" Margin="6,0" TextTrimming="CharacterEllipsis" /></DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="Years" SortMemberPath="LastYear" Width="90" MinWidth="60">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate><TextBlock Text="{Binding Years}" VerticalAlignment="Center" Margin="6,0" TextTrimming="CharacterEllipsis" /></DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="Certificates" SortMemberPath="FormatsLabel" Width="130" MinWidth="60">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate><TextBlock Text="{Binding FormatsLabel}" VerticalAlignment="Center" Margin="6,0" TextTrimming="CharacterEllipsis" /></DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="" Width="44" MinWidth="44">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate><Button Style="{StaticResource BinButton}" ToolTip="Remove from the registry" Command="{Binding DataContext.DeleteRegistryEntryCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" /></DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
                 </DockPanel>
             </Border>
         </Border>

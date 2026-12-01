@@ -200,6 +200,8 @@ public sealed class AppSettings
     public int? ExportFicheLimit { get; set; }
     /// <summary>Export : écarter les fiches en erreur (ou qui dépendent d'une ressource en erreur).</summary>
     public bool ExportSkipInvalid { get; set; }
+    /// <summary>Registre des clés : reprendre d'une année à l'autre les clés des personnes et organisations.</summary>
+    public bool RegistryEnabled { get; set; }
     /// <summary>Taille et position de la fenêtre à la dernière fermeture.</summary>
     public WindowBounds? Window { get; set; }
     /// <summary>Zips du dossier Data déjà vus : seuls les nouveaux sont chargés automatiquement au démarrage.</summary>
@@ -1857,6 +1859,7 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
     {
         if (_directoryOpen) IsDirectoryOpen = false; // enregistre l'annuaire avant le reste
         if (_rulesOpen) IsRulesOpen = false;
+        if (_registryOpen) IsRegistryOpen = false;
         _cts?.Cancel(); // traitement en cours : on l'arrête (un export annulé ne laisse pas de fichier partiel)
         SaveCurrent();
         Countries.Save();
@@ -2506,6 +2509,77 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
         Status = $"\"{entry.Name}\" deleted from the Directory.";
     }
 
+    // ---------- 🗂 Registre des clés (d'une année à l'autre) ----------
+
+    private KeyRegistry? _registry;
+    private bool _registryOpen;
+    private string _registrySearch = "";
+
+    public KeyRegistry Registry => _registry ??= KeyRegistry.Load();
+
+    /// <summary>Option : reprendre les clés du registre à la génération et y noter les personnes / organisations à l'export.</summary>
+    public bool RegistryEnabled
+    {
+        get => _settings.RegistryEnabled;
+        set
+        {
+            if (_settings.RegistryEnabled == value) return;
+            _settings.RegistryEnabled = value;
+            _settings.Save();
+            OnPropertyChanged();
+            if (_tab == 3 && _format != null) _lastCommand = Guard(() => GenerateAsync());
+        }
+    }
+
+    public ObservableCollection<RegistryEntry> RegistryEntries { get; } = new();
+    public string RegistrySummary => $"{Registry.Entries.Count} entr{(Registry.Entries.Count == 1 ? "y" : "ies")} " +
+        $"({Registry.Entries.Count(e => e.Kind == "person")} persons, {Registry.Entries.Count(e => e.Kind == "organisation")} organisations)";
+
+    public bool IsRegistryOpen
+    {
+        get => _registryOpen;
+        set
+        {
+            if (_registryOpen == value) return;
+            _registryOpen = value;
+            if (value) RefreshRegistry();
+            else
+            {
+                try { Registry.Save(); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Status = $"Could not save the key registry: {ex.Message}"; }
+                if (_tab == 3 && _format != null && RegistryEnabled) _lastCommand = Guard(() => GenerateAsync());
+            }
+            OnPropertyChanged();
+        }
+    }
+
+    public string RegistrySearch
+    {
+        get => _registrySearch;
+        set { if (SetProperty(ref _registrySearch, value ?? "")) RefreshRegistry(); }
+    }
+
+    public RelayCommand OpenRegistryCommand => _openRegistry ??= new RelayCommand(() => IsRegistryOpen = true);
+    public RelayCommand CloseRegistryCommand => _closeRegistry ??= new RelayCommand(() => IsRegistryOpen = false);
+    public RelayCommand DeleteRegistryEntryCommand => _deleteRegistry ??= new RelayCommand(p =>
+    {
+        if (p is not RegistryEntry e || !Dialogs.Confirm($"Remove \"{e.Display}\" ({e.Key}) from the key registry?\n\nNext time, it gets the key of the configuration again.")) return;
+        Registry.Entries.Remove(e);
+        RefreshRegistry();
+    });
+    private RelayCommand? _openRegistry, _closeRegistry, _deleteRegistry;
+
+    private void RefreshRegistry()
+    {
+        var words = ValueConverter.Normalize(_registrySearch).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        RegistryEntries.Clear();
+        foreach (var e in Registry.Entries.OrderBy(e => e.Kind).ThenBy(e => e.Display, StringComparer.CurrentCultureIgnoreCase))
+        {
+            var text = ValueConverter.Normalize($"{e.Key} {e.Display} {e.Ssin} {e.Cbe} {e.PostalCode} {e.FormatsLabel} {e.Years}");
+            if (words.All(text.Contains)) RegistryEntries.Add(e);
+        }
+        OnPropertyChanged(nameof(RegistrySummary));
+    }
+
     // ---------- Préférences : formats d'attestation ----------
 
     private string _formatSearch = "";
@@ -2847,9 +2921,12 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
         await WhenSourcesLoaded();
         var gen = CreateGenerator();
         if (gen is null || _format is null) return null;
+        var (useRegistry, registry) = (_settings.RegistryEnabled, Registry);
         var done = await RunBusyAsync("Generating the file", p =>
         {
             var result = gen.Generate(p);
+            // Registre des clés : mêmes clés que les années précédentes pour les personnes et organisations reconnues
+            if (useRegistry) registry.Apply(result);
             return new GeneratedPreview(result, PreviewViewModel.PreviewText(result));
         });
         if (done is null) return null;
@@ -2917,6 +2994,13 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
             var (separate, max) = (ExportSeparateResources, _settings.ExportMaxFiches);
             var files = await RunBusyAsync($"Writing {Path.GetFileName(path)}", p => result.Save(path, separate, max, p));
             if (files is null) { Status = "Export cancelled: no file was written."; return; }
+            if (_settings.RegistryEnabled && !result.Anonymized)
+            {
+                var added = Registry.Register(result, _format.Year ?? _year ?? DateTime.Now.Year - 1, _format.Title);
+                try { Registry.Save(); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Status = $"Could not save the key registry: {ex.Message}"; }
+                OnPropertyChanged(nameof(RegistrySummary));
+                if (added > 0) Status += $" {added} new entr{(added == 1 ? "y" : "ies")} in the key registry.";
+            }
             string? report = null;
             if (skipped.Count > 0)
             {

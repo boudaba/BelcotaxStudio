@@ -468,6 +468,64 @@ Console.WriteLine("\n== Export sans les fiches en erreur ==");
     vm.ExportSkipInvalid = false;
 }
 
+Console.WriteLine("\n== 🗂 Registre des clés (d'une année à l'autre) ==");
+{
+    Check(!vm.RegistryEnabled, "désactivé par défaut");
+    vm.RegistryEnabled = true;
+    var regDir = Path.Combine(outDir, "registry"); Directory.CreateDirectory(regDir);
+    dlg.NextSave = Path.Combine(regDir, "annee1.jsonl");
+    vm.ExportCommand.Execute(null); vm.WhenIdle().Wait();
+    var year1 = vm.GenerateAsync().Result!;
+    var persons1 = year1.Lines.Where(l => l.Kind == LineKind.Person && !l.HasErrors).ToList();
+    Check(vm.Registry.Entries.Count(e => e.Kind == "person") == persons1.Count && vm.Registry.Entries.Any(e => e.Kind == "organisation")
+          && File.Exists(KeyRegistry.DefaultPath), $"export : {vm.RegistrySummary}");
+    var martin = vm.Registry.Entries.First(e => e.LastName == "Martin");
+    Check(martin.Ssin != null && martin.Formats.Contains("281.10") && martin.FirstYear > 2000, $"entrée : {martin.Display} · {martin.Key} · {martin.Identifier} · {martin.Years} · {martin.FormatsLabel}");
+
+    // « Année suivante » : autre modèle de clé et plus de n° national → les clés du registre reviennent
+    var pz = vm.Resources.First(r => r.Kind == LineKind.Person);
+    vm.SelectedResource = pz;
+    var key = F(pz, "k"); var ssin = F(pz, "i.ssin");
+    var (keyMode, keyVal, ssinMode, ssinCol) = (key.Mode, key.Value, ssin.Mode, ssin.Column);
+    key.Mode = MappingMode.Template; key.Value = "NOUVEAU-{#row}";
+    ssin.Mode = MappingMode.None;
+    var year2 = vm.GenerateAsync().Result!;
+    var p2 = year2.Lines.Where(l => l.Kind == LineKind.Person).ToList();
+    var m2 = p2.First(l => l.Json["ln"]![0]!.ToString() == "Martin");
+    Check(m2.Key == martin.Key && m2.Warnings.Any(w => w.Contains("reused from the key registry")), $"sans n° national, reconnue par nom + prénom : {m2.Key}");
+    var f2 = year2.Lines.First(l => l.Kind == LineKind.Fiche && l.Json["b"]!.ToString() == martin.Key);
+    Check(f2 != null && !year2.Lines.Any(l => l.Kind == LineKind.Fiche && l.Json["b"]!.ToString().StartsWith("NOUVEAU-") && p2.All(p => p.Key != l.Json["b"]!.ToString())),
+          "fiches reliées à la clé reprise");
+
+    // Homonymes sans identifiant : clé non reprise, avertissement
+    vm.Registry.Entries.Add(new RegistryEntry { Kind = "person", Key = "AUTRE-MARTIN", LastName = "Martin", FirstName = "Marie", PostalCode = "4000", FirstYear = 2020, LastYear = 2020 });
+    var yPc = vm.GenerateAsync().Result!;
+    Check(yPc.Lines.First(l => l.Kind == LineKind.Person && l.Json["ln"]![0]!.ToString() == "Martin").Key == martin.Key, "homonyme départagé par le code postal");
+    vm.Registry.Entries.Last().PostalCode = "1030";
+    var year3 = vm.GenerateAsync().Result!;
+    var m3 = year3.Lines.First(l => l.Kind == LineKind.Person && l.Json["ln"]![0]!.ToString() == "Martin");
+    Check(m3.Key!.StartsWith("NOUVEAU-") && m3.Warnings.Any(w => w.Contains("Key not reused")), "homonymes sans n° national : clé non reprise → " + m3.Warnings.First(w => w.Contains("not reused")));
+    // Avec le n° national, plus d'ambiguïté
+    ssin.Mode = ssinMode; ssin.Column = ssinCol;
+    var year4 = vm.GenerateAsync().Result!;
+    Check(year4.Lines.First(l => l.Kind == LineKind.Person && l.Json["ln"]![0]!.ToString() == "Martin").Key == martin.Key, "avec le n° national : la bonne entrée est trouvée");
+
+    // Fenêtre : recherche, suppression
+    vm.IsRegistryOpen = true;
+    vm.RegistrySearch = "martin";
+    Check(vm.RegistryEntries.Count == 2, "recherche « martin » : 2 entrées");
+    vm.DeleteRegistryEntryCommand.Execute(vm.RegistryEntries.First(e => e.Key == "AUTRE-MARTIN"));
+    vm.RegistrySearch = "";
+    vm.IsRegistryOpen = false;
+    Check(!KeyRegistry.Load().Entries.Any(e => e.Key == "AUTRE-MARTIN"), "suppression enregistrée");
+
+    // Désactivé : les clés de la configuration
+    vm.RegistryEnabled = false;
+    Check(vm.GenerateAsync().Result!.Lines.Where(l => l.Kind == LineKind.Person).All(l => l.Key!.StartsWith("NOUVEAU-")), "désactivé : clés de la configuration");
+    key.Mode = keyMode; key.Value = keyVal;
+    vm.SaveCommand.Execute(null);
+}
+
 Console.WriteLine("\n== Ressources partagées entre types de fiche ==");
 {
     var debtor = vm.Resources.First(r => r.Model.Name == "Debtor");
