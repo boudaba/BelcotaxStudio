@@ -1052,9 +1052,11 @@
                                         <TextBlock DockPanel.Dock="Top" Text="⚠ Not anonymized: this element keeps its real data in the preview and the export." Foreground="{StaticResource WarningBrush}"
                                                    Margin="0,0,0,8" Visibility="{Binding IsOff, Converter={StaticResource BoolToVis}}" />
                                         <Button DockPanel.Dock="Top" Content="+ Add a rule" Command="{Binding AddCommand}" Style="{StaticResource AccentButton}" HorizontalAlignment="Left" Margin="0,0,0,8" />
-                                        <DataGrid ItemsSource="{Binding Rules}" AutoGenerateColumns="False" CanUserSortColumns="False" CanUserAddRows="False" CanUserDeleteRows="False">
+                                        <Grid>
+<DataGrid Visibility="{Binding IsGeneral, Converter={StaticResource BoolToVis}}" ItemsSource="{Binding Rules}" AutoGenerateColumns="False" CanUserSortColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" CanUserResizeColumns="True"
+                                                  ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto">
                                         <DataGrid.Columns>
-                                            <DataGridTemplateColumn Header="On" Width="44">
+                                            <DataGridTemplateColumn Header="On" Width="56" MinWidth="56">
                                                 <DataGridTemplateColumn.CellTemplate>
                                                     <DataTemplate><CheckBox IsChecked="{Binding Enabled, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" /></DataTemplate>
                                                 </DataGridTemplateColumn.CellTemplate>
@@ -1064,7 +1066,7 @@
                                                     <DataTemplate><ComboBox ItemsSource="{Binding DataContext.AnonTargets, RelativeSource={RelativeSource AncestorType=Window}}" SelectedItem="{Binding Target, UpdateSourceTrigger=PropertyChanged}" /></DataTemplate>
                                                 </DataGridTemplateColumn.CellTemplate>
                                             </DataGridTemplateColumn>
-                                            <DataGridTemplateColumn Header="Zone(s)" Width="210">
+                                            <DataGridTemplateColumn Header="Zone(s)" Width="230" MinWidth="56">
                                                 <DataGridTemplateColumn.CellTemplate>
                                                     <DataTemplate><ComboBox IsEditable="True" Text="{Binding Zone, UpdateSourceTrigger=PropertyChanged}"
                                                                   ItemsSource="{Binding DataContext.ZoneOptions, RelativeSource={RelativeSource AncestorType=DataGrid}}"
@@ -1073,37 +1075,37 @@
                                                                   ToolTip="Choose a zone in the list, or type: several zones separated by ; and * as wildcard (n.*, a.*, 20*)" /></DataTemplate>
                                                 </DataGridTemplateColumn.CellTemplate>
                                             </DataGridTemplateColumn>
-                                            <DataGridTemplateColumn Header="Action" Width="190">
+                                            <DataGridTemplateColumn Header="Action" Width="190" MinWidth="56">
                                                 <DataGridTemplateColumn.CellTemplate>
                                                     <DataTemplate><ComboBox ItemsSource="{Binding DataContext.AnonActions, RelativeSource={RelativeSource AncestorType=Window}}" SelectedValuePath="Value" DisplayMemberPath="Label" SelectedValue="{Binding Action, UpdateSourceTrigger=PropertyChanged}" /></DataTemplate>
                                                 </DataGridTemplateColumn.CellTemplate>
                                             </DataGridTemplateColumn>
-                                            <DataGridTemplateColumn Header="Value / pattern" Width="*">
+                                            <DataGridTemplateColumn Header="Value / pattern" Width="220" MinWidth="120">
                                                 <DataGridTemplateColumn.CellTemplate>
                                                     <DataTemplate><TextBox Text="{Binding Value, UpdateSourceTrigger=PropertyChanged}" Tag="Fixed value, or pattern (ANON-####)" FontFamily="{StaticResource MonoFont}" FontSize="12" /></DataTemplate>
                                                 </DataGridTemplateColumn.CellTemplate>
                                             </DataGridTemplateColumn>
-                                            <DataGridTemplateColumn Header="Min" Width="76">
+                                            <DataGridTemplateColumn Header="Min" Width="80" MinWidth="56">
                                                 <DataGridTemplateColumn.CellTemplate>
                                                     <DataTemplate><TextBox Text="{Binding Min, UpdateSourceTrigger=LostFocus, TargetNullValue=''}" Tag="0" /></DataTemplate>
                                                 </DataGridTemplateColumn.CellTemplate>
                                             </DataGridTemplateColumn>
-                                            <DataGridTemplateColumn Header="Max" Width="76">
+                                            <DataGridTemplateColumn Header="Max" Width="80" MinWidth="56">
                                                 <DataGridTemplateColumn.CellTemplate>
                                                     <DataTemplate><TextBox Text="{Binding Max, UpdateSourceTrigger=LostFocus, TargetNullValue=''}" Tag="1000" /></DataTemplate>
                                                 </DataGridTemplateColumn.CellTemplate>
                                             </DataGridTemplateColumn>
-                                            <DataGridTemplateColumn Header="± %" Width="60">
+                                            <DataGridTemplateColumn Header="± %" Width="64" MinWidth="56">
                                                 <DataGridTemplateColumn.CellTemplate>
                                                     <DataTemplate><TextBox Text="{Binding Spread, UpdateSourceTrigger=LostFocus, TargetNullValue=''}" Tag="10" ToolTip="Random near value: maximum gap around the real amount, in %" /></DataTemplate>
                                                 </DataGridTemplateColumn.CellTemplate>
                                             </DataGridTemplateColumn>
-                                            <DataGridTemplateColumn Header="Decimals" Width="72">
+                                            <DataGridTemplateColumn Header="Decimals" Width="76" MinWidth="56">
                                                 <DataGridTemplateColumn.CellTemplate>
                                                     <DataTemplate><TextBox Text="{Binding Decimals, UpdateSourceTrigger=LostFocus}" /></DataTemplate>
                                                 </DataGridTemplateColumn.CellTemplate>
                                             </DataGridTemplateColumn>
-                                            <DataGridTemplateColumn Header="" Width="100">
+                                            <DataGridTemplateColumn Header="" Width="110" MinWidth="110">
                                                 <DataGridTemplateColumn.CellTemplate>
                                                     <DataTemplate><StackPanel Orientation="Horizontal">
                                                             <Button Content="▲" Style="{StaticResource GhostButton}" Margin="0" Padding="6,2" ToolTip="Move up (higher priority)"
@@ -1117,6 +1119,69 @@
                                             </DataGridTemplateColumn>
                                         </DataGrid.Columns>
                                     </DataGrid>
+<DataGrid Visibility="{Binding CanToggle, Converter={StaticResource BoolToVis}}" ItemsSource="{Binding Rules}" AutoGenerateColumns="False" CanUserSortColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" CanUserResizeColumns="True"
+                                                  ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto">
+                                        <DataGrid.Columns>
+                                            <DataGridTemplateColumn Header="On" Width="56" MinWidth="56">
+                                                <DataGridTemplateColumn.CellTemplate>
+                                                    <DataTemplate><CheckBox IsChecked="{Binding Enabled, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" /></DataTemplate>
+                                                </DataGridTemplateColumn.CellTemplate>
+                                            </DataGridTemplateColumn>
+                                            
+                                            <DataGridTemplateColumn Header="Zone(s)" Width="230" MinWidth="56">
+                                                <DataGridTemplateColumn.CellTemplate>
+                                                    <DataTemplate><ComboBox IsEditable="True" Text="{Binding Zone, UpdateSourceTrigger=PropertyChanged}"
+                                                                  ItemsSource="{Binding DataContext.ZoneOptions, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                                                                  DisplayMemberPath="Label" TextSearch.TextPath="Value" IsTextSearchEnabled="True" MaxDropDownHeight="420"
+                                                                  FontFamily="{StaticResource MonoFont}" FontSize="12"
+                                                                  ToolTip="Choose a zone in the list, or type: several zones separated by ; and * as wildcard (n.*, a.*, 20*)" /></DataTemplate>
+                                                </DataGridTemplateColumn.CellTemplate>
+                                            </DataGridTemplateColumn>
+                                            <DataGridTemplateColumn Header="Action" Width="190" MinWidth="56">
+                                                <DataGridTemplateColumn.CellTemplate>
+                                                    <DataTemplate><ComboBox ItemsSource="{Binding DataContext.AnonActions, RelativeSource={RelativeSource AncestorType=Window}}" SelectedValuePath="Value" DisplayMemberPath="Label" SelectedValue="{Binding Action, UpdateSourceTrigger=PropertyChanged}" /></DataTemplate>
+                                                </DataGridTemplateColumn.CellTemplate>
+                                            </DataGridTemplateColumn>
+                                            <DataGridTemplateColumn Header="Value / pattern" Width="220" MinWidth="120">
+                                                <DataGridTemplateColumn.CellTemplate>
+                                                    <DataTemplate><TextBox Text="{Binding Value, UpdateSourceTrigger=PropertyChanged}" Tag="Fixed value, or pattern (ANON-####)" FontFamily="{StaticResource MonoFont}" FontSize="12" /></DataTemplate>
+                                                </DataGridTemplateColumn.CellTemplate>
+                                            </DataGridTemplateColumn>
+                                            <DataGridTemplateColumn Header="Min" Width="80" MinWidth="56">
+                                                <DataGridTemplateColumn.CellTemplate>
+                                                    <DataTemplate><TextBox Text="{Binding Min, UpdateSourceTrigger=LostFocus, TargetNullValue=''}" Tag="0" /></DataTemplate>
+                                                </DataGridTemplateColumn.CellTemplate>
+                                            </DataGridTemplateColumn>
+                                            <DataGridTemplateColumn Header="Max" Width="80" MinWidth="56">
+                                                <DataGridTemplateColumn.CellTemplate>
+                                                    <DataTemplate><TextBox Text="{Binding Max, UpdateSourceTrigger=LostFocus, TargetNullValue=''}" Tag="1000" /></DataTemplate>
+                                                </DataGridTemplateColumn.CellTemplate>
+                                            </DataGridTemplateColumn>
+                                            <DataGridTemplateColumn Header="± %" Width="64" MinWidth="56">
+                                                <DataGridTemplateColumn.CellTemplate>
+                                                    <DataTemplate><TextBox Text="{Binding Spread, UpdateSourceTrigger=LostFocus, TargetNullValue=''}" Tag="10" ToolTip="Random near value: maximum gap around the real amount, in %" /></DataTemplate>
+                                                </DataGridTemplateColumn.CellTemplate>
+                                            </DataGridTemplateColumn>
+                                            <DataGridTemplateColumn Header="Decimals" Width="76" MinWidth="56">
+                                                <DataGridTemplateColumn.CellTemplate>
+                                                    <DataTemplate><TextBox Text="{Binding Decimals, UpdateSourceTrigger=LostFocus}" /></DataTemplate>
+                                                </DataGridTemplateColumn.CellTemplate>
+                                            </DataGridTemplateColumn>
+                                            <DataGridTemplateColumn Header="" Width="110" MinWidth="110">
+                                                <DataGridTemplateColumn.CellTemplate>
+                                                    <DataTemplate><StackPanel Orientation="Horizontal">
+                                                            <Button Content="▲" Style="{StaticResource GhostButton}" Margin="0" Padding="6,2" ToolTip="Move up (higher priority)"
+                                                                    Command="{Binding DataContext.UpCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}" CommandParameter="{Binding}" />
+                                                            <Button Content="▼" Style="{StaticResource GhostButton}" Margin="0" Padding="6,2" ToolTip="Move down"
+                                                                    Command="{Binding DataContext.DownCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}" CommandParameter="{Binding}" />
+                                                            <Button Style="{StaticResource BinButton}" ToolTip="Delete this rule"
+                                                                    Command="{Binding DataContext.DeleteCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}" CommandParameter="{Binding}" />
+                                                        </StackPanel></DataTemplate>
+                                                </DataGridTemplateColumn.CellTemplate>
+                                            </DataGridTemplateColumn>
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+</Grid>
                                     </DockPanel>
                                 </DataTemplate>
                             </ContentControl.ContentTemplate>

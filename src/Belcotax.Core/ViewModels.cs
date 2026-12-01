@@ -2630,7 +2630,8 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
     {
         var result = new List<AnonRule>();
         foreach (var g in RuleGroups.Where(g => g.ResourceId != null))
-            foreach (var r in g.Rules) { r.ResourceId = g.ResourceId; r.ResourceName = g.Title.Replace("🏢 ", "").Replace("📄 ", ""); result.Add(r); }
+            // Élément connu : le type de ligne n'a pas à être choisi (any = toutes les lignes de cet élément)
+            foreach (var r in g.Rules) { r.Target = "any"; r.ResourceId = g.ResourceId; r.ResourceName = g.Title.Replace("🏢 ", "").Replace("📄 ", ""); result.Add(r); }
         foreach (var r in RuleGroups.Where(g => g.ResourceId is null).SelectMany(g => g.Rules)) { r.ResourceId = null; r.ResourceName = null; result.Add(r); }
         return result;
     }
@@ -2857,6 +2858,8 @@ public sealed class RuleGroupViewModel : ObservableObject
 
     /// <summary>« All resources » n'a pas de case : ce sont les règles générales.</summary>
     public bool CanToggle => ResourceId != null;
+    /// <summary>Règles générales : seule liste où le type de ligne (person, contact…) se choisit.</summary>
+    public bool IsGeneral => ResourceId is null;
 
     /// <summary>Anonymiser cet élément ; décoché : ses vraies valeurs sont gardées (règles générales comprises).</summary>
     public bool IsAnonymized
