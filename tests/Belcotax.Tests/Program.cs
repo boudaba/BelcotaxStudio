@@ -247,7 +247,7 @@ Console.WriteLine("\n== Règles d'anonymisation ==");
     vm.Anonymize = true;
     vm.IsRulesOpen = true;
     var all = vm.RuleGroups[0];
-    Check(all.Title == "All resources" && all.Rules.Count == AnonymizationRules.Defaults().Count && vm.RuleGroups.Skip(1).All(g => g.Rules.Count == 0),
+    Check(all.Title.StartsWith("⚙ General rules") && all.Rules.Count == AnonymizationRules.Defaults().Count && vm.RuleGroups.Skip(1).All(g => g.Rules.Count == 0),
           $"onglets : {string.Join(" | ", vm.RuleGroups.Select(g => g.Header))}");
     // Garder le vrai nom du débiteur, montants aléatoires, rue fixe
     all.Rules.Insert(0, new AnonRule { Target = "organisation", Zone = "n.*", Action = AnonAction.Keep });
@@ -307,6 +307,25 @@ Console.WriteLine("\n== Règles d'anonymisation ==");
     Check(reread.RuleGroups.Single(g => g.ResourceId == debtorVm.Model.Id).Rules.Count == 1, "règle de l'onglet Debtor relue au redémarrage");
     reread.IsRulesOpen = false;
     vm.IsRulesOpen = true; vm.ResetRulesCommand.Execute(null); vm.IsRulesOpen = false;
+
+    // Case « anonymiser cet élément » : décochée, le débiteur garde ses vraies données (règles générales comprises)
+    vm.IsRulesOpen = true;
+    var dTab = vm.RuleGroups.Single(g => g.ResourceId == debtorVm.Model.Id);
+    var ficheTab = vm.RuleGroups.Single(g => g.Title.StartsWith("📄 Fiche "));
+    Check(dTab.CanToggle && dTab.IsAnonymized && !vm.RuleGroups[0].CanToggle && ficheTab.Title.Length < 25,
+          $"case par élément ; fiche affichée par son code : « {ficheTab.Title} »");
+    dTab.IsAnonymized = false;
+    Check(dTab.StatusLabel.Contains("not anonymized"), "statut : " + dTab.StatusLabel);
+    vm.IsRulesOpen = false;
+    var gx = vm.GenerateAsync().Result!;
+    var dl = gx.Lines.First(l => l.Kind == LineKind.Organisation);
+    vm.Anonymize = false;
+    var realDebtor = vm.GenerateAsync().Result!.Lines.First(l => l.Kind == LineKind.Organisation);
+    vm.Anonymize = true;
+    Check(dl.Compact == realDebtor.Compact && gx.Lines.First(l => l.Kind == LineKind.Person).Key!.StartsWith("P-"),
+          "débiteur non anonymisé (identique au réel), personnes toujours anonymisées");
+    Check(AnonymizationRules.LoadSettings().Excluded.Contains(debtorVm.Model.Id), "choix enregistré dans Data\\anonymization.json");
+    vm.IsRulesOpen = true; vm.RuleGroups.Single(g => g.ResourceId == debtorVm.Model.Id).IsAnonymized = true; vm.IsRulesOpen = false;
     vm.Anonymize = false;
 }
 

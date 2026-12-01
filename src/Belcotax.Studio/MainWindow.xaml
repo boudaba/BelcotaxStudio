@@ -1002,30 +1002,57 @@
                         <TextBlock Text="🕶 Anonymization rules" Style="{StaticResource H1}" />
                     </DockPanel>
                     <TextBlock DockPanel.Dock="Top" Style="{StaticResource Dim}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,10"
-                               Text="One tab per resource (and per fiche). For a zone, the rules of its own tab are tried first, then &quot;All resources&quot;; in a tab the first enabled rule that matches wins (▲▼ to change the order; no rule = real value kept). Zone: a code or path, several separated by ; and * as wildcard (n.*, a.*, 20*). Keys (k) always stay unique and references (b, d, c) are never changed." />
+                               Text="Left: the general rules, then each resource, fiche and Directory entry (checkbox = anonymize it or keep its real data). Right: the rules of the selected element. For a zone, the element's own rules are tried first, then the general rules; the first enabled rule that matches wins (▲▼ to change the order; no rule = real value kept). Zone: a code or path, several separated by ; and * as wildcard (n.*, a.*, 20*). Keys (k) always stay unique and references (b, d, c) are never changed." />
                     <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource Dim}" FontSize="11.5" TextWrapping="Wrap" Margin="0,10,0,0"
                                Text="Keep: real value · Fake (valid): fictitious value accepted by the SPF · Fixed value: the same value everywhere · Random number: between Min and Max · Random near value: real amount ± % · Random text: pattern (# digit, A letter, a lowercase, ? letter or digit) · Remove: zone left out." />
-                    <TabControl ItemsSource="{Binding RuleGroups}" SelectedItem="{Binding SelectedRuleGroup}" Style="{StaticResource FlatTabControl}">
-                        <!-- Onglets sur plusieurs lignes s'il y a beaucoup de ressources -->
-                        <TabControl.Template>
-                            <ControlTemplate TargetType="TabControl">
-                                <DockPanel>
-                                    <WrapPanel DockPanel.Dock="Top" IsItemsHost="True" Margin="0,0,0,4" />
-                                    <ContentPresenter ContentSource="SelectedContent" />
-                                </DockPanel>
-                            </ControlTemplate>
-                        </TabControl.Template>
-                        <TabControl.ItemTemplate>
-                            <DataTemplate><TextBlock Text="{Binding Header}" /></DataTemplate>
-                        </TabControl.ItemTemplate>
-                        <TabControl.ContentTemplate>
-                            <DataTemplate>
-                                <DockPanel Margin="0,10,0,0">
-                                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-                                        <Button DockPanel.Dock="Left" Content="+ Add a rule" Command="{Binding AddCommand}" Style="{StaticResource AccentButton}" />
-                                        <TextBlock Text="{Binding Hint}" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="10,0,0,0" TextTrimming="CharacterEllipsis" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="290" MinWidth="220" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <!-- Éléments : règles générales, ressources, fiches, entrées de l'annuaire -->
+                        <ListBox ItemsSource="{Binding RuleGroups}" SelectedItem="{Binding SelectedRuleGroup}" HorizontalContentAlignment="Stretch" Margin="0,0,12,0">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel Margin="0,2">
+                                        <CheckBox DockPanel.Dock="Right" IsChecked="{Binding IsAnonymized}" VerticalAlignment="Center"
+                                                  Visibility="{Binding CanToggle, Converter={StaticResource BoolToVis}}"
+                                                  ToolTip="Anonymize this element. Unchecked: its real data is kept (the general rules do not apply to it)." />
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Header}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}" />
+                                            <TextBlock Text="{Binding StatusLabel}" FontSize="11" TextTrimming="CharacterEllipsis">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock" BasedOn="{StaticResource Dim}">
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsOff}" Value="True">
+                                                                <Setter Property="Foreground" Value="{StaticResource WarningBrush}" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </StackPanel>
                                     </DockPanel>
-                                    <DataGrid ItemsSource="{Binding Rules}" AutoGenerateColumns="False" CanUserSortColumns="False" CanUserAddRows="False" CanUserDeleteRows="False">
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                        <GridSplitter Grid.Column="1" Width="6" HorizontalAlignment="Center" />
+                        <!-- Règles de l'élément choisi -->
+                        <ContentControl Grid.Column="2" Margin="12,0,0,0" Content="{Binding SelectedRuleGroup}">
+                            <ContentControl.ContentTemplate>
+                                <DataTemplate>
+                                    <DockPanel>
+                                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+                                            <CheckBox DockPanel.Dock="Right" Content="Anonymize this element" IsChecked="{Binding IsAnonymized}" VerticalAlignment="Center" FontWeight="SemiBold"
+                                                      Visibility="{Binding CanToggle, Converter={StaticResource BoolToVis}}" />
+                                            <TextBlock Text="{Binding Title}" Style="{StaticResource H2}" TextTrimming="CharacterEllipsis" />
+                                        </DockPanel>
+                                        <TextBlock DockPanel.Dock="Top" Text="{Binding Hint}" Style="{StaticResource Dim}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,8" />
+                                        <TextBlock DockPanel.Dock="Top" Text="⚠ Not anonymized: this element keeps its real data in the preview and the export." Foreground="{StaticResource WarningBrush}"
+                                                   Margin="0,0,0,8" Visibility="{Binding IsOff, Converter={StaticResource BoolToVis}}" />
+                                        <Button DockPanel.Dock="Top" Content="+ Add a rule" Command="{Binding AddCommand}" Style="{StaticResource AccentButton}" HorizontalAlignment="Left" Margin="0,0,0,8" />
+                                        <DataGrid ItemsSource="{Binding Rules}" AutoGenerateColumns="False" CanUserSortColumns="False" CanUserAddRows="False" CanUserDeleteRows="False">
                                         <DataGrid.Columns>
                                             <DataGridTemplateColumn Header="On" Width="44">
                                                 <DataGridTemplateColumn.CellTemplate>
@@ -1086,10 +1113,11 @@
                                             </DataGridTemplateColumn>
                                         </DataGrid.Columns>
                                     </DataGrid>
-                                </DockPanel>
-                            </DataTemplate>
-                        </TabControl.ContentTemplate>
-                    </TabControl>
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ContentControl.ContentTemplate>
+                        </ContentControl>
+                    </Grid>
                 </DockPanel>
             </Border>
         </Border>

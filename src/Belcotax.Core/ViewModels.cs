@@ -2531,7 +2531,13 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
     // ---------- Anonymisation ----------
 
     // Un seul anonymiseur pour toute la session : mêmes valeurs fictives dans l'aperçu du mapping, l'onglet Aperçu et l'export
-    private readonly Anonymizer _anonymizer = new() { Rules = AnonymizationRules.Load() };
+    private readonly Anonymizer _anonymizer = CreateAnonymizer();
+
+    private static Anonymizer CreateAnonymizer()
+    {
+        var st = AnonymizationRules.LoadSettings();
+        return new Anonymizer { Rules = st.Rules, Excluded = st.Excluded.ToHashSet() };
+    }
 
     // ---------- Règles d'anonymisation (fenêtre « Rules… » : un onglet par ressource) ----------
 
@@ -2585,22 +2591,29 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
     {
         var list = rules.ToList();
         RuleGroups.Clear();
-        RuleGroups.Add(new RuleGroupViewModel(null, "All resources", "any", "Rules for every resource (applied after the rules of the resource itself)",
-                                              list.Where(r => r.ResourceId is null)));
+        RuleGroups.Add(new RuleGroupViewModel(null, "⚙ General rules (every resource)", "any",
+                                              "Default rules for every resource, contact, organisation and fiche — used when the element has no rule of its own for a zone",
+                                              list.Where(r => r.ResourceId is null), "Applied to everything below"));
         string KindOf(ResourceMapping r) => _catalog?.Find(r.S)?.Kind switch
         {
             LineKind.Person => "person", LineKind.Contact => "contact", LineKind.Organisation => "organisation", _ => "any"
         };
         foreach (var r in _profile.Resources)
-            RuleGroups.Add(new RuleGroupViewModel(r.Id, r.Name, KindOf(r), $"Rules for \"{r.Name}\" only ({KindOf(r)})", list.Where(x => x.ResourceId == r.Id)));
+            RuleGroups.Add(new RuleGroupViewModel(r.Id, r.Name, KindOf(r), $"Rules for \"{r.Name}\" only — tried before the general rules",
+                                                  list.Where(x => x.ResourceId == r.Id), $"Resource · {KindOf(r)}", !_anonymizer.Excluded.Contains(r.Id)));
         foreach (var f in _profile.Fiches)
-            RuleGroups.Add(new RuleGroupViewModel(f.Id, "📄 " + f.Name, "fiche", $"Rules for the zones of the fiche \"{f.Name}\" (amounts…)", list.Where(x => x.ResourceId == f.Id)));
+        {
+            var code = _catalog?.Find(f.S)?.Title ?? _format?.Title ?? "fiche";
+            RuleGroups.Add(new RuleGroupViewModel(f.Id, $"📄 Fiche {code}", "fiche", $"Rules for the zones of the fiche {code} (amounts…) — tried before the general rules",
+                                                  list.Where(x => x.ResourceId == f.Id), "Fiche · amounts", !_anonymizer.Excluded.Contains(f.Id)));
+        }
         foreach (var e in _shared.Items.Where(e => _profile.Resources.All(r => r.Id != e.Id)))
-            RuleGroups.Add(new RuleGroupViewModel(e.Id, "🏢 " + e.Name, KindOf(e), $"Rules for the Directory entry \"{e.Name}\" only", list.Where(x => x.ResourceId == e.Id)));
+            RuleGroups.Add(new RuleGroupViewModel(e.Id, "🏢 " + e.Name, KindOf(e), $"Rules for the Directory entry \"{e.Name}\" only — tried before the general rules",
+                                                  list.Where(x => x.ResourceId == e.Id), $"Directory · {KindOf(e)}", !_anonymizer.Excluded.Contains(e.Id)));
         // Règles d'une ressource d'un autre type de fiche : gardées dans un onglet à part
         foreach (var orphan in list.Where(x => x.ResourceId is Guid id && RuleGroups.All(g => g.ResourceId != id)).GroupBy(x => x.ResourceId))
             RuleGroups.Add(new RuleGroupViewModel(orphan.Key, orphan.First().ResourceName ?? "Other resource", "any",
-                                                  "Resource of another certificate type: these rules apply there", orphan));
+                                                  "Resource of another certificate type: these rules apply there", orphan, "Other certificate type"));
         SelectedRuleGroup = RuleGroups.FirstOrDefault();
     }
 
@@ -2618,7 +2631,11 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
     public void ApplyRules()
     {
         _anonymizer.Rules = CollectRules();
-        try { AnonymizationRules.Save(_anonymizer.Rules); }
+        // Ressources dont l'anonymisation est désactivée (case de chaque élément) ; celles d'autres types de fiche sont gardées
+        var shown = RuleGroups.Where(g => g.ResourceId != null).Select(g => g.ResourceId!.Value).ToHashSet();
+        _anonymizer.Excluded = _anonymizer.Excluded.Where(id => !shown.Contains(id))
+            .Concat(RuleGroups.Where(g => g.ResourceId != null && !g.IsAnonymized).Select(g => g.ResourceId!.Value)).ToHashSet();
+        try { AnonymizationRules.Save(_anonymizer.Rules, _anonymizer.Excluded); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Status = $"Could not save the anonymization rules: {ex.Message}"; }
         if (!_anonymize) return;
         _selectedResource?.RefreshPreview();
@@ -2802,22 +2819,47 @@ public sealed class RuleGroupViewModel : ObservableObject
     public string DefaultTarget { get; }
     public ObservableCollection<AnonRule> Rules { get; }
 
-    public RuleGroupViewModel(Guid? resourceId, string title, string defaultTarget, string hint, IEnumerable<AnonRule> rules)
+    private bool _isAnonymized;
+
+    public RuleGroupViewModel(Guid? resourceId, string title, string defaultTarget, string hint, IEnumerable<AnonRule> rules,
+                              string kindLabel = "", bool isAnonymized = true)
     {
         ResourceId = resourceId;
+        KindLabel = kindLabel;
+        _isAnonymized = isAnonymized;
         Title = title;
         DefaultTarget = defaultTarget;
         Hint = hint;
         Rules = new ObservableCollection<AnonRule>(rules);
-        Rules.CollectionChanged += (_, _) => OnPropertyChanged(nameof(Header));
+        Rules.CollectionChanged += (_, _) => { OnPropertyChanged(nameof(Header)); OnPropertyChanged(nameof(StatusLabel)); };
         AddCommand = new RelayCommand(() => Rules.Insert(0, new AnonRule { Target = DefaultTarget, Zone = "", Action = ResourceId is null ? AnonAction.Fake : AnonAction.Keep }));
         DeleteCommand = new RelayCommand(p => { if (p is AnonRule r) Rules.Remove(r); });
         UpCommand = new RelayCommand(p => Move(p as AnonRule, -1));
         DownCommand = new RelayCommand(p => Move(p as AnonRule, +1));
     }
 
-    /// <summary>Titre de l'onglet avec le nombre de règles : « Debtor (2) ».</summary>
+    /// <summary>Titre de l'élément avec le nombre de règles : « Debtor (2) ».</summary>
     public string Header => Rules.Count == 0 ? Title : $"{Title} ({Rules.Count})";
+
+    /// <summary>« Resource · organisation », « Fiche · amounts »…</summary>
+    public string KindLabel { get; }
+
+    /// <summary>« All resources » n'a pas de case : ce sont les règles générales.</summary>
+    public bool CanToggle => ResourceId != null;
+
+    /// <summary>Anonymiser cet élément ; décoché : ses vraies valeurs sont gardées (règles générales comprises).</summary>
+    public bool IsAnonymized
+    {
+        get => _isAnonymized;
+        set { if (SetProperty(ref _isAnonymized, value)) { OnPropertyChanged(nameof(StatusLabel)); OnPropertyChanged(nameof(IsOff)); } }
+    }
+
+    public bool IsOff => CanToggle && !_isAnonymized;
+
+    /// <summary>Résumé sous le nom dans la liste.</summary>
+    public string StatusLabel => !CanToggle ? $"{KindLabel} · {Rules.Count} rule(s)"
+        : _isAnonymized ? $"{KindLabel} · {(Rules.Count == 0 ? "general rules" : $"{Rules.Count} own rule(s) + general")}"
+        : $"{KindLabel} · not anonymized (real data)";
 
     public RelayCommand AddCommand { get; }
     public RelayCommand DeleteCommand { get; }

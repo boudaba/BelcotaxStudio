@@ -1767,6 +1767,9 @@ public sealed class Anonymizer
     /// <summary>Règles appliquées dans l'ordre (la première qui correspond gagne). Par défaut : AnonymizationRules.Defaults().</summary>
     public List<AnonRule> Rules { get; set; } = AnonymizationRules.Defaults();
 
+    /// <summary>Ressources / fiches non anonymisées : leurs valeurs restent réelles (clés comprises).</summary>
+    public HashSet<Guid> Excluded { get; set; } = new();
+
     public string Notice =>
         "Anonymized with your anonymization rules — fictitious values, for tests or sharing only: do not send this file to the SPF";
 
@@ -1776,6 +1779,7 @@ public sealed class Anonymizer
     /// </summary>
     public JsonNode? Field(LineKind kind, string path, JsonNode value, Guid? owner = null)
     {
+        if (owner is Guid ex && Excluded.Contains(ex)) return value;
         var rule = (owner is Guid ownerId ? Rules.FirstOrDefault(r => r.ResourceId == ownerId && r.Matches(kind, path)) : null)
                    ?? Rules.FirstOrDefault(r => r.ResourceId is null && r.Matches(kind, path));
         if (rule is null || rule.Action == AnonAction.Keep) return value;
@@ -2047,20 +2051,35 @@ public static class AnonymizationRules
         new() { Target = "fiche", Zone = "*", Action = AnonAction.Keep, Enabled = true }
     };
 
-    public static List<AnonRule> Load()
+    /// <summary>Contenu du fichier : règles + ressources exclues de l'anonymisation (ancien format : liste de règles seule).</summary>
+    public sealed class Settings
+    {
+        public List<AnonRule> Rules { get; set; } = Defaults();
+        /// <summary>Ressources (ou fiches) dont l'anonymisation est désactivée : leurs vraies valeurs sont gardées.</summary>
+        public List<Guid> Excluded { get; set; } = new();
+    }
+
+    public static Settings LoadSettings()
     {
         try
         {
-            if (File.Exists(FilePath) && JsonSerializer.Deserialize<List<AnonRule>>(File.ReadAllText(FilePath), Profile.JsonOptions) is { } list)
-                return list;
+            if (File.Exists(FilePath))
+            {
+                var text = File.ReadAllText(FilePath);
+                if (text.TrimStart().StartsWith("["))
+                    return new Settings { Rules = JsonSerializer.Deserialize<List<AnonRule>>(text, Profile.JsonOptions) ?? Defaults() };
+                if (JsonSerializer.Deserialize<Settings>(text, Profile.JsonOptions) is { } st) return st;
+            }
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { }
-        return Defaults();
+        return new Settings();
     }
 
-    public static void Save(List<AnonRule> rules)
+    public static List<AnonRule> Load() => LoadSettings().Rules;
+
+    public static void Save(List<AnonRule> rules, IEnumerable<Guid>? excluded = null)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-        File.WriteAllText(FilePath, JsonSerializer.Serialize(rules, Profile.JsonOptions));
+        File.WriteAllText(FilePath, JsonSerializer.Serialize(new Settings { Rules = rules, Excluded = excluded?.ToList() ?? new() }, Profile.JsonOptions));
     }
 }
