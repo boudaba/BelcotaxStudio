@@ -424,6 +424,29 @@ Console.WriteLine("\n== Recherche dans la Preview ==");
     Check(pv.Lines.Count == total && pv.ShownCount == $"{total} lines", "recherche vide : tout");
 }
 
+Console.WriteLine("\n== Verrou 🔒 sur une ressource ==");
+{
+    var res = vm.Resources.First(r => r.Kind == LineKind.Organisation);
+    vm.SelectedResource = res;
+    var nf = res.VisibleFields.First(f => f.Path == "a.c");
+    var (oldMode, oldVal, oldName) = (nf.Mode, nf.Value, res.Name);
+    Check(!res.IsLocked && res.IsEditable && res.LockIcon == "\uE785", "déverrouillée par défaut (cadenas ouvert)");
+    res.ToggleLockCommand.Execute(null);
+    Check(res.IsLocked && !res.IsEditable && !nf.IsEditable && res.LockIcon == "\uE72E" && !res.ClearCommand.CanExecute(null), "verrouillée : cadenas fermé, zones non modifiables");
+    nf.Mode = MappingMode.Constant; nf.Value = "MODIFIÉ"; res.Name = "Autre nom"; res.Codes = "X";
+    Check(nf.Mode == oldMode && nf.Value == oldVal && res.Name == oldName, "modifications ignorées tant que c'est verrouillé");
+    var before = vm.Resources.Count;
+    vm.RemoveResourceCommand.Execute(res);
+    Check(vm.Resources.Count == before && dlg.LastInfo!.Contains("locked"), "suppression refusée : " + dlg.LastInfo);
+    vm.SaveCommand.Execute(null);
+    Check(File.ReadAllText(Path.Combine(AppSettings.Folder, "configs", "281.10.json")).Contains("\"Locked\": true"), "verrou enregistré avec la configuration");
+    res.ToggleLockCommand.Execute(null);
+    nf.Value = "test";
+    Check(!res.IsLocked && nf.Value == "test", "déverrouillée : modifiable à nouveau");
+    nf.Value = oldVal; nf.Mode = oldMode;
+    vm.SaveCommand.Execute(null);
+}
+
 Console.WriteLine("\n== Ressources partagées entre types de fiche ==");
 {
     var debtor = vm.Resources.First(r => r.Model.Name == "Debtor");

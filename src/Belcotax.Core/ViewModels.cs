@@ -501,6 +501,7 @@ public sealed class FieldViewModel : ObservableObject
         get => Model.Mode;
         set
         {
+            if (_parent.IsLocked) return; // 🔒
             if (Model.Mode == value) return;
             Model.Mode = value;
             // Valeur fixe d'un code à choix : proposer la première valeur permise
@@ -514,6 +515,10 @@ public sealed class FieldViewModel : ObservableObject
     public bool IsUsed => Model.IsUsed;
     /// <summary>La liste des colonnes est affichée : colonne de la valeur, ou colonne du code (mode Directory).</summary>
     public bool IsColumnMode => Model.Mode is MappingMode.Column or MappingMode.Lookup;
+
+    /// <summary>Modifiable (élément non verrouillé 🔒).</summary>
+    public bool IsEditable => !_parent.IsLocked;
+    internal void NotifyEditable() => OnPropertyChanged(nameof(IsEditable));
     public bool IsTextMode => Model.Mode is MappingMode.Constant or MappingMode.Cell or MappingMode.Template;
     public bool IsResourceMode => Model.Mode == MappingMode.Resource;
     public bool IsChoiceConstant => Model.Mode == MappingMode.Constant && Field.Choices.Count > 0 && Field.Type != "array";
@@ -533,13 +538,13 @@ public sealed class FieldViewModel : ObservableObject
     public string? Column
     {
         get => Model.Column;
-        set { if (value != null && Model.Column != value) { Model.Column = value; OnPropertyChanged(); Changed(); } }
+        set { if (!_parent.IsLocked && value != null && Model.Column != value) { Model.Column = value; OnPropertyChanged(); Changed(); } }
     }
 
     public string? Value
     {
         get => Model.Value;
-        set { if (Model.Value != value) { Model.Value = value; OnPropertyChanged(); Changed(); } }
+        set { if (!_parent.IsLocked && Model.Value != value) { Model.Value = value; OnPropertyChanged(); Changed(); } }
     }
 
     public IReadOnlyList<Choice> Choices => Field.Choices;
@@ -547,13 +552,13 @@ public sealed class FieldViewModel : ObservableObject
     public string? ChoiceValue
     {
         get => Model.Value;
-        set { if (value != null) Value = value; }
+        set { if (!_parent.IsLocked && value != null) Value = value; }
     }
 
     public Guid? ResourceId
     {
         get => Model.ResourceId;
-        set { if (value != null && Model.ResourceId != value) { Model.ResourceId = value; OnPropertyChanged(); OnPropertyChanged(nameof(SelectedResourceName)); Changed(); } }
+        set { if (!_parent.IsLocked && value != null && Model.ResourceId != value) { Model.ResourceId = value; OnPropertyChanged(); OnPropertyChanged(nameof(SelectedResourceName)); Changed(); } }
     }
 
     public string? SelectedResourceName => ResourceOptions.FirstOrDefault(o => o.Value == Model.ResourceId)?.Label;
@@ -576,7 +581,7 @@ public sealed class FieldViewModel : ObservableObject
     public TransformKind Transform
     {
         get => Model.Transform;
-        set { if (Model.Transform != value) { Model.Transform = value; OnPropertyChanged(); Changed(); } }
+        set { if (!_parent.IsLocked && Model.Transform != value) { Model.Transform = value; OnPropertyChanged(); Changed(); } }
     }
 
     public bool IsDate => Field.Format == "date";
@@ -587,6 +592,7 @@ public sealed class FieldViewModel : ObservableObject
         get => IsDate ? Model.DateFormat : Model.ValueMap;
         set
         {
+            if (_parent.IsLocked) return; // 🔒
             var v = string.IsNullOrWhiteSpace(value) ? null : value;
             if (IsDate) { if (Model.DateFormat == v) return; Model.DateFormat = v; }
             else { if (Model.ValueMap == v) return; Model.ValueMap = v; }
@@ -605,6 +611,7 @@ public sealed class FieldViewModel : ObservableObject
         get => Model.RegexFind;
         set
         {
+            if (_parent.IsLocked) return; // 🔒
             var v = string.IsNullOrEmpty(value) ? null : value;
             if (Model.RegexFind == v) return;
             Model.RegexFind = v;
@@ -620,6 +627,7 @@ public sealed class FieldViewModel : ObservableObject
         get => Model.RegexReplace;
         set
         {
+            if (_parent.IsLocked) return; // 🔒
             var v = string.IsNullOrEmpty(value) ? null : value;
             if (Model.RegexReplace == v) return;
             Model.RegexReplace = v;
@@ -634,6 +642,7 @@ public sealed class FieldViewModel : ObservableObject
         get => Model.RegexOnlyWhenAnonymized;
         set
         {
+            if (_parent.IsLocked) return; // 🔒
             if (Model.RegexOnlyWhenAnonymized == value) return;
             Model.RegexOnlyWhenAnonymized = value;
             OnPropertyChanged();
@@ -754,7 +763,7 @@ public sealed class MappingViewModel : ObservableObject
         get => (Model as ResourceMapping)?.Codes;
         set
         {
-            if (Model is not ResourceMapping rm) return;
+            if (Model is not ResourceMapping rm || IsLocked) return;
             var v = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
             if (rm.Codes == v) return;
             rm.Codes = v;
@@ -776,8 +785,8 @@ public sealed class MappingViewModel : ObservableObject
         Model = model;
         _main = main;
         IsDirectoryEntry = isDirectoryEntry;
-        AutoMapCommand = new RelayCommand(AutoMap, () => _target != null && _source?.Loaded != null);
-        ClearCommand = new RelayCommand(ClearAll);
+        AutoMapCommand = new RelayCommand(AutoMap, () => !Model.Locked && _target != null && _source?.Loaded != null);
+        ClearCommand = new RelayCommand(ClearAll, () => !Model.Locked);
         NextRowCommand = new RelayCommand(() => PreviewIndex++, () => _source?.Loaded is { } l && _previewIndex < l.DataRows.Count - 1);
         PrevRowCommand = new RelayCommand(() => PreviewIndex--, () => _previewIndex > 0);
         ShowJsonCommand = new RelayCommand(() => OnPropertyChanged(nameof(PreviewJson)));
@@ -799,8 +808,37 @@ public sealed class MappingViewModel : ObservableObject
     public string Name
     {
         get => Model.Name;
-        set { if (Model.Name != value) { Model.Name = value; OnPropertyChanged(); OnPropertyChanged(nameof(Display)); _main.OnResourcesRenamed(); } }
+        set { if (!IsLocked && Model.Name != value) { Model.Name = value; OnPropertyChanged(); OnPropertyChanged(nameof(Display)); _main.OnResourcesRenamed(); } }
     }
+
+    // ---------- Verrou 🔒 : pas de modification par inadvertance ----------
+
+    public bool IsLocked
+    {
+        get => Model.Locked;
+        set
+        {
+            if (Model.Locked == value) return;
+            Model.Locked = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(IsEditable));
+            OnPropertyChanged(nameof(LockIcon));
+            OnPropertyChanged(nameof(LockTooltip));
+            foreach (var f in _allFields) f.NotifyEditable();
+            AutoMapCommand.Refresh();
+            ClearCommand.Refresh();
+            _main.MarkDirty();
+        }
+    }
+
+    public bool IsEditable => !Model.Locked;
+    /// <summary>Segoe MDL2 : cadenas fermé (E72E) / ouvert (E785).</summary>
+    public string LockIcon => Model.Locked ? "\uE72E" : "\uE785";
+    public string LockTooltip => Model.Locked
+        ? "Locked: this element cannot be changed. Click to unlock."
+        : "Unlocked: click to lock this element and avoid changing it by mistake.";
+    public RelayCommand ToggleLockCommand => _toggleLock ??= new RelayCommand(() => IsLocked = !IsLocked);
+    private RelayCommand? _toggleLock;
 
     public string Display => IsFiche
         ? $"{_target?.Title ?? "?"}  ·  {Name}"
@@ -2162,6 +2200,7 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
     private void RemoveResource(MappingViewModel? target = null)
     {
         if ((target ?? _selectedResource) is not { } r) return;
+        if (r.IsLocked) { Dialogs.Info($"\"{r.Name}\" is locked 🔒: unlock it first to delete it."); return; }
         var used = _profile.Fiches.Any(f => f.Fields.Values.Any(x => x.Mode == MappingMode.Resource && x.ResourceId == r.Model.Id));
         var question = r.IsShared
             ? $"Unlink the shared resource \"{r.Name}\" from {_format?.Title}?\n\nIt stays in the shared library and in the other certificate types ({SharedUsage(r.Model.Id)})."
@@ -2453,6 +2492,7 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
     private void DeleteEntry(MappingViewModel? vm)
     {
         if (vm?.Model is not ResourceMapping entry) return;
+        if (vm.IsLocked) { Dialogs.Info($"\"{entry.Name}\" is locked 🔒: unlock it first to delete it."); return; }
         var usage = SharedUsage(entry.Id);
         if (!Dialogs.Confirm($"Delete \"{entry.Name}\" from the Directory?\n\n" +
                              "Fiches that find it with \"Directory (per row)\" will report its codes as unknown. " +

@@ -18,7 +18,14 @@ public partial class App : Application
         dialogs.Owner = window;
         MainWindow = window;
         window.Show();
-        vm.Start(); // rouvre le dernier format d'attestation utilisé
+        // La fenêtre s'affiche d'abord ; schémas et dernier format sont chargés juste après le premier affichage
+        vm.Status = "Loading the SPF schemas…";
+        window.ContentRendered += StartOnce;
+        void StartOnce(object? s, EventArgs _)
+        {
+            window.ContentRendered -= StartOnce;
+            window.Dispatcher.InvokeAsync(vm.Start, System.Windows.Threading.DispatcherPriority.Background);
+        }
     }
 
     private void OnUnhandled(object sender, DispatcherUnhandledExceptionEventArgs e)

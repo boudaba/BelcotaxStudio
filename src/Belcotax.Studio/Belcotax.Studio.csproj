@@ -9,6 +9,11 @@
     <RootNamespace>Belcotax.Studio</RootNamespace>
     <!-- Permet de compiler aussi depuis Linux/macOS (l'exécution reste Windows) -->
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <!-- Démarrage plus rapide : optimisation guidée à l'exécution ; en publication, code précompilé (ReadyToRun) -->
+    <TieredPGO>true</TieredPGO>
+    <PublishReadyToRun>true</PublishReadyToRun>
+    <RuntimeIdentifier Condition="'$(_IsPublishing)' == 'true'">win-x64</RuntimeIdentifier>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Belcotax.Core\Belcotax.Core.csproj" />

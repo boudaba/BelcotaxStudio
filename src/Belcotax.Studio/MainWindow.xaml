@@ -22,6 +22,26 @@
                     <!-- ===== En-tête : nom, type, source ===== -->
                     <Border Style="{StaticResource Card}" Margin="0,0,0,10">
                         <StackPanel>
+                            <!-- Verrou 🔒 : empêche les modifications par inadvertance -->
+                            <DockPanel Margin="0,0,0,8">
+                                <Button DockPanel.Dock="Right" Command="{Binding ToggleLockCommand}" ToolTip="{Binding LockTooltip}" Padding="10,4" Margin="0">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="{Binding LockIcon}" FontFamily="Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                        <TextBlock VerticalAlignment="Center">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Text" Value="Lock" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsLocked}" Value="True"><Setter Property="Text" Value="Unlock" /></DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </StackPanel>
+                                </Button>
+                                <TextBlock Text="🔒 Locked — read only. Click Unlock to change it." Foreground="{StaticResource WarningBrush}" VerticalAlignment="Center"
+                                           Visibility="{Binding IsLocked, Converter={StaticResource BoolToVis}}" />
+                            </DockPanel>
                             <!-- Actions sur la ressource affichée (partage, retrait) + bandeau « partagée » -->
                             <DockPanel Margin="0,0,0,10" Visibility="{Binding ShowResourceActions, Converter={StaticResource BoolToVis}}">
                                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
@@ -39,7 +59,7 @@
                                 <TextBlock Text="Only for this certificate type." Style="{StaticResource Dim}" FontSize="12" VerticalAlignment="Center"
                                            Visibility="{Binding IsNotShared, Converter={StaticResource BoolToVis}}" />
                             </DockPanel>
-                            <WrapPanel>
+                            <WrapPanel IsEnabled="{Binding IsEditable}">
                                 <StackPanel Margin="0,0,14,6" Width="260" Visibility="{Binding IsResource, Converter={StaticResource BoolToVis}}">
                                     <TextBlock Text="Title" Style="{StaticResource Label}" />
                                     <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged, Delay=300}" Tag="e.g. Payroll contact, Exemple SRL (debtor)"
@@ -119,6 +139,12 @@
                         <DataGrid ItemsSource="{Binding VisibleFields}" AutoGenerateColumns="False" SelectionUnit="FullRow"
                                   VirtualizingPanel.VirtualizationMode="Standard"
                                   CanUserSortColumns="False" CanUserReorderColumns="False" KeyboardNavigation.TabNavigation="Cycle">
+                            <DataGrid.CellStyle>
+                                <!-- Élément verrouillé 🔒 : cellules non modifiables (le défilement reste possible) -->
+                                <Style TargetType="DataGridCell" BasedOn="{StaticResource {x:Type DataGridCell}}">
+                                    <Setter Property="IsEnabled" Value="{Binding IsEditable}" />
+                                </Style>
+                            </DataGrid.CellStyle>
                             <DataGrid.RowStyle>
                                 <Style TargetType="DataGridRow" BasedOn="{StaticResource {x:Type DataGridRow}}">
                                     <Setter Property="ToolTip" Value="{Binding Tooltip}" />
@@ -562,6 +588,8 @@
                                                 <Button DockPanel.Dock="Right" Style="{StaticResource BinButton}" VerticalAlignment="Center" ToolTip="{Binding BinTooltip}"
                                                         Command="{Binding DataContext.RemoveResourceCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"
                                                         CommandParameter="{Binding}" />
+                                                <TextBlock DockPanel.Dock="Right" Text="&#xE72E;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center" Margin="4,0,0,0"
+                                                           Foreground="{StaticResource WarningBrush}" ToolTip="Locked" Visibility="{Binding IsLocked, Converter={StaticResource BoolToVis}}" />
                                                 <!-- Ordre dans la liste = ordre dans le fichier (option « As in this list ») -->
                                                 <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center" Margin="4,0,0,0">
                                                     <Button Content="▲" Style="{StaticResource GhostButton}" Margin="0" Padding="5,0" FontSize="9" ToolTip="Move up (earlier in the file)"
@@ -973,6 +1001,8 @@
                                 <ListBox.ItemTemplate>
                                     <DataTemplate>
                                         <DockPanel>
+                                            <TextBlock DockPanel.Dock="Right" Text="&#xE72E;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center" Margin="4,0,0,0"
+                                                       Foreground="{StaticResource WarningBrush}" ToolTip="Locked" Visibility="{Binding IsLocked, Converter={StaticResource BoolToVis}}" />
                                             <Button DockPanel.Dock="Right" Style="{StaticResource BinButton}" VerticalAlignment="Center" ToolTip="Delete from the Directory"
                                                     Command="{Binding DataContext.DeleteEntryCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"
                                                     CommandParameter="{Binding}" />

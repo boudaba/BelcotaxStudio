@@ -83,6 +83,8 @@ public abstract class TargetMapping
     /// <summary>Valeur de "$s" (sans langue).</summary>
     public string S { get; set; } = "";
     public Guid? SourceId { get; set; }
+    /// <summary>Verrouillée (🔒) : protégée contre les modifications par inadvertance dans l'interface.</summary>
+    public bool Locked { get; set; }
     /// <summary>Clé = chemin de la zone ("2060", "a.s"…).</summary>
     public Dictionary<string, FieldMapping> Fields { get; set; } = new();
 
