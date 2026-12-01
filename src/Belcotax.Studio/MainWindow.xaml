@@ -1004,7 +1004,7 @@
                     <TextBlock DockPanel.Dock="Top" Style="{StaticResource Dim}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,10"
                                Text="Left: the general rules, then each resource, fiche and Directory entry (checkbox = anonymize it or keep its real data). Right: the rules of the selected element. For a zone, the element's own rules are tried first, then the general rules; the first enabled rule that matches wins (▲▼ to change the order; no rule = real value kept). Zone: a code or path, several separated by ; and * as wildcard (n.*, a.*, 20*). Keys (k) always stay unique and references (b, d, c) are never changed." />
                     <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource Dim}" FontSize="11.5" TextWrapping="Wrap" Margin="0,10,0,0"
-                               Text="Keep: real value · Fake (valid): fictitious value accepted by the SPF · Fixed value: the same value everywhere · Random number: between Min and Max · Random near value: real amount ± % · Random text: pattern (# digit, A letter, a lowercase, ? letter or digit) · Remove: zone left out." />
+                               Text="Keep: real value · Fake (valid): fictitious value accepted by the SPF · Fixed value: the same value everywhere · Random number: between Min and Max · Random near value: real amount ± % · Random text: pattern where # = digit, @ = letter, ? = letter or digit, everything else is copied (e.g. Company ####, ID-@@##) · Remove: zone left out · Same as rule: the anonymized value produced by another rule (its ID in Value, e.g. R4), identical for the same original value." />
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="290" MinWidth="220" />
@@ -1056,6 +1056,12 @@
 <DataGrid Visibility="{Binding IsGeneral, Converter={StaticResource BoolToVis}}" ItemsSource="{Binding Rules}" AutoGenerateColumns="False" CanUserSortColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" CanUserResizeColumns="True"
                                                   ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto">
                                         <DataGrid.Columns>
+                                            <DataGridTemplateColumn Header="ID" Width="52" MinWidth="44">
+                                                <DataGridTemplateColumn.CellTemplate>
+                                                    <DataTemplate><TextBlock Text="{Binding Id}" FontFamily="{StaticResource MonoFont}" Foreground="{StaticResource AccentBrush}" VerticalAlignment="Center" Margin="6,0"
+                                                                             ToolTip="Unique rule ID: use it with the action &quot;Same as rule…&quot;" /></DataTemplate>
+                                                </DataGridTemplateColumn.CellTemplate>
+                                            </DataGridTemplateColumn>
                                             <DataGridTemplateColumn Header="On" Width="56" MinWidth="56">
                                                 <DataGridTemplateColumn.CellTemplate>
                                                     <DataTemplate><CheckBox IsChecked="{Binding Enabled, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" /></DataTemplate>
@@ -1082,7 +1088,8 @@
                                             </DataGridTemplateColumn>
                                             <DataGridTemplateColumn Header="Value / pattern" Width="220" MinWidth="120">
                                                 <DataGridTemplateColumn.CellTemplate>
-                                                    <DataTemplate><TextBox Text="{Binding Value, UpdateSourceTrigger=PropertyChanged}" Tag="Fixed value, or pattern (ANON-####)" FontFamily="{StaticResource MonoFont}" FontSize="12" /></DataTemplate>
+                                                    <DataTemplate><TextBox Text="{Binding Value, UpdateSourceTrigger=PropertyChanged}" Tag="Fixed value, pattern (Company ####) or rule ID (R4)"
+                                                                  ToolTip="Fixed value: the value · Random text: the pattern (# digit, @ letter, ? letter or digit, the rest is copied) · Same as rule: the ID of the rule whose anonymized value is used (e.g. R4)" FontFamily="{StaticResource MonoFont}" FontSize="12" /></DataTemplate>
                                                 </DataGridTemplateColumn.CellTemplate>
                                             </DataGridTemplateColumn>
                                             <DataGridTemplateColumn Header="Min" Width="80" MinWidth="56">
@@ -1122,6 +1129,12 @@
 <DataGrid Visibility="{Binding CanToggle, Converter={StaticResource BoolToVis}}" ItemsSource="{Binding Rules}" AutoGenerateColumns="False" CanUserSortColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" CanUserResizeColumns="True"
                                                   ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto">
                                         <DataGrid.Columns>
+                                            <DataGridTemplateColumn Header="ID" Width="52" MinWidth="44">
+                                                <DataGridTemplateColumn.CellTemplate>
+                                                    <DataTemplate><TextBlock Text="{Binding Id}" FontFamily="{StaticResource MonoFont}" Foreground="{StaticResource AccentBrush}" VerticalAlignment="Center" Margin="6,0"
+                                                                             ToolTip="Unique rule ID: use it with the action &quot;Same as rule…&quot;" /></DataTemplate>
+                                                </DataGridTemplateColumn.CellTemplate>
+                                            </DataGridTemplateColumn>
                                             <DataGridTemplateColumn Header="On" Width="56" MinWidth="56">
                                                 <DataGridTemplateColumn.CellTemplate>
                                                     <DataTemplate><CheckBox IsChecked="{Binding Enabled, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" /></DataTemplate>
@@ -1144,7 +1157,8 @@
                                             </DataGridTemplateColumn>
                                             <DataGridTemplateColumn Header="Value / pattern" Width="220" MinWidth="120">
                                                 <DataGridTemplateColumn.CellTemplate>
-                                                    <DataTemplate><TextBox Text="{Binding Value, UpdateSourceTrigger=PropertyChanged}" Tag="Fixed value, or pattern (ANON-####)" FontFamily="{StaticResource MonoFont}" FontSize="12" /></DataTemplate>
+                                                    <DataTemplate><TextBox Text="{Binding Value, UpdateSourceTrigger=PropertyChanged}" Tag="Fixed value, pattern (Company ####) or rule ID (R4)"
+                                                                  ToolTip="Fixed value: the value · Random text: the pattern (# digit, @ letter, ? letter or digit, the rest is copied) · Same as rule: the ID of the rule whose anonymized value is used (e.g. R4)" FontFamily="{StaticResource MonoFont}" FontSize="12" /></DataTemplate>
                                                 </DataGridTemplateColumn.CellTemplate>
                                             </DataGridTemplateColumn>
                                             <DataGridTemplateColumn Header="Min" Width="80" MinWidth="56">

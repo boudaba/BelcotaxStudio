@@ -1785,9 +1785,29 @@ public sealed class Anonymizer
         if (rule is null || rule.Action == AnonAction.Keep) return value;
         // Clé : toujours fictive mais unique (une valeur fixe fusionnerait toutes les ressources)
         if (path == "k") return rule.Action == AnonAction.Remove ? value : BuiltIn(kind, path, value);
+        return Apply(rule, kind, path, value, 0);
+    }
+
+    /// <summary>
+    /// Applique l'action d'une règle. Les valeurs « aléatoires » dépendent de la règle (son ID) et de la valeur d'origine :
+    /// deux zones qui utilisent la même règle (directement ou par « Same as rule ») reçoivent la même valeur fictive.
+    /// </summary>
+    private JsonNode? Apply(AnonRule rule, LineKind kind, string path, JsonNode value, int depth)
+    {
         var original = value is JsonArray arr ? string.Join(" ", arr.Select(x => x?.ToString())) : value.ToString();
+        var scope = rule.Id ?? path;
         switch (rule.Action)
         {
+            case AnonAction.Keep: return value;
+            case AnonAction.SameAs:
+            {
+                // Valeur anonymisée par une autre règle (désignée par son ID), calculée comme pour sa propre zone
+                var target = Rules.FirstOrDefault(r => string.Equals(r.Id, rule.Value?.Trim(), StringComparison.OrdinalIgnoreCase));
+                if (target is null || depth > 5 || ReferenceEquals(target, rule)) return value;
+                var targetPath = (target.Zone ?? "").Split(new[] { ';', ',' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .FirstOrDefault(z => !z.Contains('*')) ?? path;
+                return Apply(target, kind, targetPath, value, depth + 1);
+            }
             case AnonAction.Remove: return null;
             case AnonAction.Fake: return BuiltIn(kind, path, value);
             case AnonAction.Fixed:
@@ -1800,7 +1820,7 @@ public sealed class Anonymizer
                 var dec = Math.Clamp(rule.Decimals, 0, 6);
                 var factor = (decimal)Math.Pow(10, dec);
                 var steps = (long)Math.Floor((max - min) * factor) + 1;
-                var n = min + Number($"num:{path}", original) % Math.Max(1, steps) / factor;
+                var n = min + Number($"num:{scope}", original) % Math.Max(1, steps) / factor;
                 n = Math.Round(n, dec);
                 return value is JsonValue jv && jv.TryGetValue<string>(out _) ? JsonValue.Create(n.ToString(CultureInfo.InvariantCulture)) : JsonValue.Create(n);
             }
@@ -1810,13 +1830,13 @@ public sealed class Anonymizer
                 var dec = Math.Clamp(rule.Decimals, 0, 6);
                 var spread = Math.Abs(rule.Spread ?? 10m) / 100m;
                 // Facteur stable entre −spread et +spread (même valeur d'origine → même résultat)
-                var unit = Number($"near:{path}", original) % 2_000_001 / 1_000_000m - 1m;
+                var unit = Number($"near:{scope}", original) % 2_000_001 / 1_000_000m - 1m;
                 var n = Math.Round(o * (1 + unit * spread), dec, MidpointRounding.AwayFromZero);
                 if (o >= 0 && n < 0) n = 0;
                 return value is JsonValue jv && jv.TryGetValue<string>(out _) ? JsonValue.Create(n.ToString(CultureInfo.InvariantCulture)) : JsonValue.Create(n);
             }
             case AnonAction.RandomText:
-                return Shape(value, Pattern(rule.Value is { Length: > 0 } pat ? pat : "ANON-####", path, original));
+                return Shape(value, Pattern(rule.Value is { Length: > 0 } pat ? pat : "ANON-####", scope, original));
             default: return value;
         }
     }
@@ -1825,20 +1845,24 @@ public sealed class Anonymizer
     private static JsonNode Shape(JsonNode original, string text) =>
         original is JsonArray ? new JsonArray(JsonValue.Create(text)) : JsonValue.Create(text);
 
-    /// <summary>Motif : # = chiffre, A = lettre majuscule, a = lettre minuscule, ? = lettre ou chiffre ; le reste est recopié.</summary>
+    /// <summary>
+    /// Motif : # = chiffre, @ = lettre majuscule, ? = lettre ou chiffre, \ devant un symbole = le symbole lui-même ;
+    /// tout le reste (lettres comprises) est recopié tel quel : « Company #### » → « Company 4821 ».
+    /// </summary>
     private string Pattern(string pattern, string scope, string original)
     {
         var bytes = Hash("pat:" + scope + ":" + pattern, original);
         var sb = new StringBuilder();
         var i = 0;
-        foreach (var c in pattern)
+        for (var p = 0; p < pattern.Length; p++)
         {
+            var c = pattern[p];
+            if (c == '\\' && p + 1 < pattern.Length) { sb.Append(pattern[++p]); continue; }
             var b = bytes[i++ % bytes.Length];
             sb.Append(c switch
             {
                 '#' => (char)('0' + b % 10),
-                'A' => (char)('A' + b % 26),
-                'a' => (char)('a' + b % 26),
+                '@' => (char)('A' + b % 26),
                 '?' => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[b % 32],
                 _ => c
             });
@@ -1969,12 +1993,14 @@ public enum AnonAction
     Fixed,
     /// <summary>Nombre aléatoire entre Min et Max, avec Decimals décimales.</summary>
     RandomNumber,
-    /// <summary>Texte aléatoire selon un motif (# chiffre, A lettre, ? lettre ou chiffre).</summary>
+    /// <summary>Texte aléatoire selon un motif (# chiffre, @ lettre, ? lettre ou chiffre ; le reste est recopié).</summary>
     RandomText,
     /// <summary>Nombre proche de la valeur d'origine : ± Spread % (même ordre de grandeur, montants réalistes).</summary>
     RandomNear,
     /// <summary>Zone retirée du fichier.</summary>
-    Remove
+    Remove,
+    /// <summary>La valeur anonymisée produite par une autre règle (son ID dans Value, ex. « R4 »).</summary>
+    SameAs
 }
 
 /// <summary>
@@ -1987,6 +2013,8 @@ public sealed class AnonRule : ObservableObject
     private Guid? _resourceId;
     private string? _resourceName;
 
+    /// <summary>Identifiant unique et lisible (R1, R2…) : sert à « Same as rule ».</summary>
+    public string? Id { get; set; }
     public bool Enabled { get; set; } = true;
     /// <summary>Ressource visée (null = toutes) : ses règles passent avant les règles générales.</summary>
     public Guid? ResourceId
@@ -2041,7 +2069,14 @@ public static class AnonymizationRules
     public static string FilePath => Path.Combine(AppFolders.Data, "anonymization.json");
 
     /// <summary>Règles par défaut : personnes, contacts et organisations reçoivent des données fictives valides ; montants gardés.</summary>
-    public static List<AnonRule> Defaults() => new()
+    public static List<AnonRule> Defaults()
+    {
+        var list = DefaultList();
+        EnsureIds(list);
+        return list;
+    }
+
+    private static List<AnonRule> DefaultList() => new()
     {
         new() { Target = "person", Zone = "k; fn; ln; i.ssin; i.tin; i.cbein; bd; bp; a.s; a.n", Action = AnonAction.Fake },
         new() { Target = "person", Zone = "a.b", Action = AnonAction.Remove },
@@ -2059,7 +2094,24 @@ public static class AnonymizationRules
         public List<Guid> Excluded { get; set; } = new();
     }
 
+    /// <summary>Donne un ID unique (R1, R2…) aux règles qui n'en ont pas ou en ont un en double.</summary>
+    public static void EnsureIds(IEnumerable<AnonRule> rules)
+    {
+        var list = rules.ToList();
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var next = list.Select(r => r.Id is { } id && id.Length > 1 && (id[0] is 'R' or 'r') && int.TryParse(id[1..], out var n) ? n : 0).DefaultIfEmpty(0).Max() + 1;
+        foreach (var r in list)
+            if (string.IsNullOrWhiteSpace(r.Id) || !used.Add(r.Id)) { r.Id = $"R{next++}"; used.Add(r.Id); }
+    }
+
     public static Settings LoadSettings()
+    {
+        var st = LoadSettingsRaw();
+        EnsureIds(st.Rules);
+        return st;
+    }
+
+    private static Settings LoadSettingsRaw()
     {
         try
         {

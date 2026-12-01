@@ -2562,8 +2562,18 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
         new Option<AnonAction>(AnonAction.RandomNumber, "Random number"),
         new Option<AnonAction>(AnonAction.RandomNear, "Random near value (± %)"),
         new Option<AnonAction>(AnonAction.RandomText, "Random text (pattern)"),
-        new Option<AnonAction>(AnonAction.Remove, "Remove")
+        new Option<AnonAction>(AnonAction.Remove, "Remove"),
+        new Option<AnonAction>(AnonAction.SameAs, "Same as rule… (ID in Value)")
     };
+
+    /// <summary>Prochain ID libre (R1, R2…) parmi toutes les règles de la fenêtre.</summary>
+    internal string NextRuleId()
+    {
+        var max = RuleGroups.SelectMany(g => g.Rules)
+            .Select(r => r.Id is { } id && id.Length > 1 && (id[0] is 'R' or 'r') && int.TryParse(id[1..], out var n) ? n : 0)
+            .DefaultIfEmpty(0).Max();
+        return $"R{max + 1}";
+    }
 
     public bool IsRulesOpen
     {
@@ -2590,6 +2600,7 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
     private void BuildRuleGroups(IEnumerable<AnonRule> rules)
     {
         var list = rules.ToList();
+        AnonymizationRules.EnsureIds(list);
         RuleGroups.Clear();
         RuleGroups.Add(new RuleGroupViewModel(null, "⚙ General rules (every resource)", "any",
                                               "Default rules for every resource, contact, organisation and fiche — used when the element has no rule of its own for a zone",
@@ -2622,6 +2633,7 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
         foreach (var g in RuleGroups)
             g.ZoneOptions = g.ResourceId is Guid id && bySchema.TryGetValue(id, out var s) ? ZonesOf(s)
                 : bySchema.Values.Distinct().SelectMany(ZonesOf).GroupBy(o => o.Value).Select(x => x.First()).OrderBy(o => o.Value).ToList();
+        foreach (var g in RuleGroups) g.NextId = NextRuleId;
         SelectedRuleGroup = RuleGroups.FirstOrDefault();
     }
 
@@ -2629,6 +2641,7 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
     public List<AnonRule> CollectRules()
     {
         var result = new List<AnonRule>();
+        AnonymizationRules.EnsureIds(RuleGroups.SelectMany(g => g.Rules));
         foreach (var g in RuleGroups.Where(g => g.ResourceId != null))
             // Élément connu : le type de ligne n'a pas à être choisi (any = toutes les lignes de cet élément)
             foreach (var r in g.Rules) { r.Target = "any"; r.ResourceId = g.ResourceId; r.ResourceName = g.Title.Replace("🏢 ", "").Replace("📄 ", ""); result.Add(r); }
@@ -2830,6 +2843,9 @@ public sealed class RuleGroupViewModel : ObservableObject
 
     private bool _isAnonymized;
 
+    /// <summary>Fournit un ID unique (R1, R2…) à une nouvelle règle.</summary>
+    public Func<string>? NextId { get; set; }
+
     /// <summary>Zones proposées dans la liste « Zone(s) » : code + libellé (la saisie libre reste possible : n.*, a.s; a.n…).</summary>
     public IReadOnlyList<Option<string>> ZoneOptions { get; set; } = Array.Empty<Option<string>>();
 
@@ -2844,7 +2860,10 @@ public sealed class RuleGroupViewModel : ObservableObject
         Hint = hint;
         Rules = new ObservableCollection<AnonRule>(rules);
         Rules.CollectionChanged += (_, _) => { OnPropertyChanged(nameof(Header)); OnPropertyChanged(nameof(StatusLabel)); };
-        AddCommand = new RelayCommand(() => Rules.Insert(0, new AnonRule { Target = DefaultTarget, Zone = "", Action = ResourceId is null ? AnonAction.Fake : AnonAction.Keep }));
+        AddCommand = new RelayCommand(() => Rules.Insert(0, new AnonRule
+        {
+            Id = NextId?.Invoke(), Target = DefaultTarget, Zone = "", Action = ResourceId is null ? AnonAction.Fake : AnonAction.Keep
+        }));
         DeleteCommand = new RelayCommand(p => { if (p is AnonRule r) Rules.Remove(r); });
         UpCommand = new RelayCommand(p => Move(p as AnonRule, -1));
         DownCommand = new RelayCommand(p => Move(p as AnonRule, +1));

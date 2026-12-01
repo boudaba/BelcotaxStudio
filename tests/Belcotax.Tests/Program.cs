@@ -253,7 +253,7 @@ Console.WriteLine("\n== Règles d'anonymisation ==");
     all.Rules.Insert(0, new AnonRule { Target = "organisation", Zone = "n.*", Action = AnonAction.Keep });
     all.Rules.Insert(0, new AnonRule { Target = "fiche", Zone = "20*; 21*", Action = AnonAction.RandomNumber, Min = 100, Max = 200, Decimals = 2 });
     all.Rules.Insert(0, new AnonRule { Target = "person", Zone = "a.s", Action = AnonAction.Fixed, Value = "Rue du Test" });
-    all.Rules.Insert(0, new AnonRule { Target = "person", Zone = "ln", Action = AnonAction.RandomText, Value = "NOM-AA##" });
+    all.Rules.Insert(0, new AnonRule { Target = "person", Zone = "ln", Action = AnonAction.RandomText, Value = "NOM-@@##" });
     all.AddCommand.Execute(null);
     all.DeleteCommand.Execute(all.Rules[0]);
     all.DownCommand.Execute(all.Rules[0]); all.UpCommand.Execute(all.Rules[1]);
@@ -266,7 +266,7 @@ Console.WriteLine("\n== Règles d'anonymisation ==");
     Check(!org.Json["n"]!["fr"]!.ToString().StartsWith("Company"), "Keep : vrai nom de l'organisation gardé → " + org.Json["n"]!["fr"]);
     Check(per.Json["a"]!["s"]!.ToString() == "Rue du Test", "Fixed : rue = Rue du Test");
     var ln = per.Json["ln"]![0]!.ToString();
-    Check(System.Text.RegularExpressions.Regex.IsMatch(ln, "^NOM-[A-Z]{2}[0-9]{2}$"), "Random text NOM-AA## → " + ln);
+    Check(System.Text.RegularExpressions.Regex.IsMatch(ln, "^NOM-[A-Z]{2}[0-9]{2}$"), "Random text NOM-@@## → " + ln);
     var amounts = fi.Json.Where(kv => kv.Key.StartsWith("20") && kv.Value?.GetValueKind() == System.Text.Json.JsonValueKind.Number).Select(kv => (decimal)kv.Value!).ToList();
     Check(amounts.Count > 0 && amounts.All(a => a >= 100 && a <= 200 && a == Math.Round(a, 2)), "Random number 100–200 : " + string.Join(", ", amounts));
     Check(vm.GenerateAsync().Result!.ToJsonl() == g.ToJsonl(), "valeurs stables d'une génération à l'autre");
@@ -280,7 +280,7 @@ Console.WriteLine("\n== Règles d'anonymisation ==");
     Check(per.Key!.StartsWith("P-") && fi.Json["b"]!.ToString() == g.Lines.First(l => l.Kind == LineKind.Person).Key, "clés et références toujours cohérentes");
     var again = new MainViewModel(dlg);
     again.IsRulesOpen = true;
-    Check(again.RuleGroups[0].Rules.Count == AnonymizationRules.Defaults().Count + 4 && again.RuleGroups[0].Rules[0].Value == "NOM-AA##", "règles relues au redémarrage");
+    Check(again.RuleGroups[0].Rules.Count == AnonymizationRules.Defaults().Count + 4 && again.RuleGroups[0].Rules[0].Value == "NOM-@@##", "règles relues au redémarrage");
     again.ResetRulesCommand.Execute(null);
     again.IsRulesOpen = false;
     vm.IsRulesOpen = true; vm.ResetRulesCommand.Execute(null); vm.IsRulesOpen = false;
@@ -328,6 +328,31 @@ Console.WriteLine("\n== Règles d'anonymisation ==");
     Check(dl.Compact == realDebtor.Compact && gx.Lines.First(l => l.Kind == LineKind.Person).Key!.StartsWith("P-"),
           "débiteur non anonymisé (identique au réel), personnes toujours anonymisées");
     Check(AnonymizationRules.LoadSettings().Excluded.Contains(debtorVm.Model.Id), "choix enregistré dans Data\\anonymization.json");
+
+    // ID unique par règle + « Same as rule »
+    vm.IsRulesOpen = true;
+    var ids = vm.RuleGroups.SelectMany(g => g.Rules).Select(r => r.Id).ToList();
+    Check(ids.All(i => i is { Length: > 1 } && i.StartsWith("R")) && ids.Distinct().Count() == ids.Count, "IDs uniques : " + string.Join(", ", ids));
+    var gen0 = vm.RuleGroups[0];
+    gen0.AddCommand.Execute(null);
+    var srcRule = gen0.Rules[0];
+    srcRule.Target = "person"; srcRule.Zone = "ln"; srcRule.Action = AnonAction.RandomText; srcRule.Value = "NOM-@@##";
+    gen0.AddCommand.Execute(null);
+    var copyRule = gen0.Rules[0];
+    Check(copyRule.Id != srcRule.Id && !ids.Contains(copyRule.Id), $"nouvelles règles : {srcRule.Id}, {copyRule.Id}");
+    copyRule.Target = "person"; copyRule.Zone = "fn"; copyRule.Action = AnonAction.SameAs; copyRule.Value = srcRule.Id;
+    vm.IsRulesOpen = false;
+    var gs = vm.GenerateAsync().Result!;
+    var pl = gs.Lines.First(l => l.Kind == LineKind.Person);
+    var lnv = pl.Json["ln"]![0]!.ToString(); var fnv = pl.Json["fn"]![0]!.ToString();
+    Check(System.Text.RegularExpressions.Regex.IsMatch(fnv, "^NOM-[A-Z]{2}[0-9]{2}$"), $"Same as {srcRule.Id} : prénom = valeur de la règle ({fnv})");
+    var t = new Anonymizer { Rules = new() { new AnonRule { Id = "R1", Target = "organisation", Zone = "n.fr", Action = AnonAction.RandomText, Value = "Company ####" },
+                                             new AnonRule { Id = "R2", Target = "organisation", Zone = "n.nl", Action = AnonAction.SameAs, Value = "R1" } } };
+    Check(t.Field(LineKind.Organisation, "n.fr", JsonValue.Create("ACME"))!.ToString() == t.Field(LineKind.Organisation, "n.nl", JsonValue.Create("ACME"))!.ToString(),
+          "même valeur d'origine → même valeur fictive dans n.fr et n.nl (" + t.Field(LineKind.Organisation, "n.nl", JsonValue.Create("ACME")) + ")");
+    Check(System.Text.RegularExpressions.Regex.IsMatch(t.Field(LineKind.Organisation, "n.fr", JsonValue.Create("ACME"))!.ToString(), "^Company [0-9]{4}$"),
+          "motif « Company #### » : le texte est recopié tel quel");
+    vm.IsRulesOpen = true; vm.ResetRulesCommand.Execute(null); vm.IsRulesOpen = false;
     vm.IsRulesOpen = true; vm.RuleGroups.Single(g => g.ResourceId == debtorVm.Model.Id).IsAnonymized = true; vm.IsRulesOpen = false;
     vm.Anonymize = false;
 }

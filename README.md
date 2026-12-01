@@ -47,8 +47,9 @@ Aucune dépendance NuGet : la lecture d'Excel (.xlsx), du CSV et la validation s
 - **Fixed value** : la même valeur partout ;
 - **Random number** : entre Min et Max, avec le nombre de décimales choisi ;
 - **Random near value** : la vraie valeur ± le pourcentage choisi (colonne « ± % », 10 par défaut), par exemple pour garder des montants réalistes ;
-- **Random text** : selon un motif, où `#` est un chiffre, `A` une lettre, `a` une minuscule et `?` une lettre ou un chiffre (ex. `ANON-####`) ;
+- **Random text** : selon un motif, où `#` est un chiffre, `@` une lettre et `?` une lettre ou un chiffre ; tout le reste est recopié (ex. `Company ####`, `ID-@@##` ; `\#` pour un vrai `#`) ;
 - **Remove** : zone retirée du fichier.
+- **Same as rule…** : la valeur anonymisée produite par une autre règle, dont on indique l'**ID** dans *Value* (chaque règle a un ID unique, `R1`, `R2`…). Avec la même valeur d'origine, les deux zones reçoivent exactement la même valeur fictive (ex. `n.nl` = même nom fictif que `n.fr`).
 
 Par défaut, les personnes, les contacts et les organisations (nom `n.*`, n° BCE, rue, numéro, boîte) sont anonymisés, et les montants des fiches gardés. Une même valeur d'origine donne toujours le même résultat pendant la session. Les clés `k` restent uniques et les références (`b`, `d`, `c`) ne sont jamais modifiées : les fiches restent liées. Un identifiant invalide dans la source reste invalide, pour que l'aperçu montre les mêmes erreurs. Les règles sont enregistrées dans `Data\anonymization.json`. À l'export, le nom de fichier proposé finit par `-anonymized` et une confirmation est demandée. Un fichier anonymisé ne doit jamais être envoyé au SPF. La case est décochée à chaque démarrage.
 
