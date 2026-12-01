@@ -884,6 +884,16 @@ Console.WriteLine("\n== Dossier Data ==");
     fifth.LoadSchemas(inData, false);
 }
 
+Console.WriteLine("\n== En-têtes avec retours à la ligne ==");
+{
+    var csvNl = Path.Combine(outDir, "entetes-multilignes.csv");
+    File.WriteAllText(csvNl, "Matricule;\"Montant\nbrut\";\"Nom  du\r\n client\"\n1;100;ACME\n", new System.Text.UTF8Encoding(false));
+    var srcNl = LoadedSource.Load(new SourceDefinition { Path = csvNl, Kind = SourceKind.Csv, HeaderRow = 1 });
+    Check(srcNl.Columns.SequenceEqual(new[] { "A · Matricule", "B · Montant brut", "C · Nom du client" }), "en-têtes sur une ligne : " + string.Join(" | ", srcNl.Columns));
+    Check(srcNl.Value(srcNl.DataRows[0], "Montant\nbrut") == "100" && srcNl.Value(srcNl.DataRows[0], "B · Montant brut") == "100" && srcNl.Value(srcNl.DataRows[0], "Nom du client") == "ACME",
+          "colonne retrouvée avec l'ancien nom (retour à la ligne), le nouveau libellé et l'en-tête");
+}
+
 Console.WriteLine("\n== Fenêtre : taille et position retenues ==");
 {
     vm.SaveWindow(new WindowBounds(120, 80, 1280, 760, true));

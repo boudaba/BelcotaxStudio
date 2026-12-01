@@ -456,7 +456,7 @@ public sealed class LoadedSource
         _headerIndex = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         for (var c = 0; c < grid.ColumnCount; c++)
         {
-            var name = header >= 0 ? grid.Get(header, c)?.Trim() : null;
+            var name = header >= 0 ? CleanHeader(grid.Get(header, c)) : null;
             var letter = CellAddress.ColumnLetter(c);
             cols.Add(string.IsNullOrWhiteSpace(name) ? letter : letter + LabelSeparator + name);
             if (!string.IsNullOrWhiteSpace(name)) _headerIndex.TryAdd(name, c);
@@ -491,9 +491,17 @@ public sealed class LoadedSource
     /// Retrouve une colonne : libellé exact (« C · Brut »), puis en-tête (« Brut », même si la colonne a bougé),
     /// puis lettre (« C », ou la lettre d'un libellé dont l'en-tête a changé).
     /// </summary>
+    /// <summary>
+    /// En-tête sur une seule ligne : retours à la ligne (Alt+Entrée dans Excel), tabulations et espaces multiples
+    /// remplacés par un seul espace — « Montant\nbrut » devient « Montant brut ».
+    /// </summary>
+    public static string? CleanHeader(string? header) =>
+        header is null ? null : System.Text.RegularExpressions.Regex.Replace(header, @"[\s\u00A0]+", " ").Trim();
+
     public int? ColumnIndex(string column)
     {
-        var c = column.Trim();
+        // Même nettoyage que les en-têtes : une configuration enregistrée avec un retour à la ligne est retrouvée
+        var c = CleanHeader(column) ?? "";
         if (_colIndex.TryGetValue(c, out var i)) return i;
         var sep = c.IndexOf(LabelSeparator, StringComparison.Ordinal);
         var header = sep >= 0 ? c[(sep + LabelSeparator.Length)..] : c;
