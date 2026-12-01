@@ -46,6 +46,7 @@ Aucune dépendance NuGet : la lecture d'Excel (.xlsx), du CSV et la validation s
 - **Fake (valid)** : valeur fictive acceptée par le SPF (n° national ou BCE au bon modulo 97, e-mail, téléphone, noms, rue…) ;
 - **Fixed value** : la même valeur partout ;
 - **Random number** : entre Min et Max, avec le nombre de décimales choisi ;
+- **Random near value** : la vraie valeur ± le pourcentage choisi (colonne « ± % », 10 par défaut), par exemple pour garder des montants réalistes ;
 - **Random text** : selon un motif, où `#` est un chiffre, `A` une lettre, `a` une minuscule et `?` une lettre ou un chiffre (ex. `ANON-####`) ;
 - **Remove** : zone retirée du fichier.
 

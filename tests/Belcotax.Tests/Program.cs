@@ -268,6 +268,13 @@ Console.WriteLine("\n== Règles d'anonymisation ==");
     var amounts = fi.Json.Where(kv => kv.Key.StartsWith("20") && kv.Value?.GetValueKind() == System.Text.Json.JsonValueKind.Number).Select(kv => (decimal)kv.Value!).ToList();
     Check(amounts.Count > 0 && amounts.All(a => a >= 100 && a <= 200 && a == Math.Round(a, 2)), "Random number 100–200 : " + string.Join(", ", amounts));
     Check(vm.GenerateAsync().Result!.ToJsonl() == g.ToJsonl(), "valeurs stables d'une génération à l'autre");
+    // Montant proche de la source : ±10 %
+    var anonTest = new Anonymizer { Rules = new() { new AnonRule { Target = "fiche", Zone = "2060", Action = AnonAction.RandomNear, Spread = 10, Decimals = 2 } } };
+    var near = (decimal)anonTest.Field(LineKind.Fiche, "2060", JsonValue.Create(42850.00m))!;
+    var other = (decimal)anonTest.Field(LineKind.Fiche, "2060", JsonValue.Create(1000m))!;
+    Check(near >= 38565m && near <= 47135m && near != 42850m && near == Math.Round(near, 2) && other >= 900 && other <= 1100
+          && (decimal)anonTest.Field(LineKind.Fiche, "2060", JsonValue.Create(42850.00m))! == near && anonTest.Field(LineKind.Fiche, "2061", JsonValue.Create(5m))!.ToString() == "5",
+          $"Random near value ±10 % : 42850 → {near}, 1000 → {other} (stable, autres zones intactes)");
     Check(per.Key!.StartsWith("P-") && fi.Json["b"]!.ToString() == g.Lines.First(l => l.Kind == LineKind.Person).Key, "clés et références toujours cohérentes");
     var again = new MainViewModel(dlg);
     again.IsRulesOpen = true;

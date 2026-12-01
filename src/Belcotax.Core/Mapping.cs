@@ -1769,6 +1769,17 @@ public sealed class Anonymizer
                 n = Math.Round(n, dec);
                 return value is JsonValue jv && jv.TryGetValue<string>(out _) ? JsonValue.Create(n.ToString(CultureInfo.InvariantCulture)) : JsonValue.Create(n);
             }
+            case AnonAction.RandomNear:
+            {
+                if (ValueConverter.ParseNumber(original) is not decimal o) return value; // pas un nombre : inchangé
+                var dec = Math.Clamp(rule.Decimals, 0, 6);
+                var spread = Math.Abs(rule.Spread ?? 10m) / 100m;
+                // Facteur stable entre −spread et +spread (même valeur d'origine → même résultat)
+                var unit = Number($"near:{path}", original) % 2_000_001 / 1_000_000m - 1m;
+                var n = Math.Round(o * (1 + unit * spread), dec, MidpointRounding.AwayFromZero);
+                if (o >= 0 && n < 0) n = 0;
+                return value is JsonValue jv && jv.TryGetValue<string>(out _) ? JsonValue.Create(n.ToString(CultureInfo.InvariantCulture)) : JsonValue.Create(n);
+            }
             case AnonAction.RandomText:
                 return Shape(value, Pattern(rule.Value is { Length: > 0 } pat ? pat : "ANON-####", path, original));
             default: return value;
@@ -1925,6 +1936,8 @@ public enum AnonAction
     RandomNumber,
     /// <summary>Texte aléatoire selon un motif (# chiffre, A lettre, ? lettre ou chiffre).</summary>
     RandomText,
+    /// <summary>Nombre proche de la valeur d'origine : ± Spread % (même ordre de grandeur, montants réalistes).</summary>
+    RandomNear,
     /// <summary>Zone retirée du fichier.</summary>
     Remove
 }
@@ -1946,6 +1959,8 @@ public sealed class AnonRule
     public decimal? Min { get; set; }
     public decimal? Max { get; set; }
     public int Decimals { get; set; } = 2;
+    /// <summary>RandomNear : écart maximal en % autour de la valeur d'origine (ex. 10 = ±10 %).</summary>
+    public decimal? Spread { get; set; }
 
     public bool Matches(LineKind kind, string path)
     {
