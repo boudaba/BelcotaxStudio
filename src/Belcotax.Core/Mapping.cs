@@ -666,6 +666,29 @@ public sealed class GenerationResult
     ///   les ressources dont ses fiches ont besoin, pour être complet à lui seul.
     /// Retourne (suffixe, lignes) ; un seul élément avec un suffixe vide si rien n'est découpé.
     /// </summary>
+    /// <summary>
+    /// Seulement les <paramref name="count"/> premières fiches et les ressources qu'elles référencent (dans l'ordre d'origine) :
+    /// pour un envoi de test. Le résultat garde les messages, mais n'est pas revalidé.
+    /// </summary>
+    public GenerationResult Limit(int count)
+    {
+        var fiches = Lines.Where(l => l.Kind == LineKind.Fiche).ToList();
+        if (count <= 0 || fiches.Count <= count) return this;
+        var kept = fiches.Take(count).ToHashSet();
+        var resources = Lines.Where(l => l.Kind != LineKind.Fiche).ToList();
+        var byKey = resources.Where(r => r.Key != null).GroupBy(r => r.Key!).ToDictionary(g => g.Key, g => g.First());
+        var needed = new HashSet<GeneratedLine>();
+        foreach (var f in kept)
+            foreach (var v in StringValues(f.Json))
+                if (byKey.TryGetValue(v, out var r)) needed.Add(r);
+        var limited = new GenerationResult { Anonymized = Anonymized };
+        limited.Lines.AddRange(Lines.Where(l => kept.Contains(l) || needed.Contains(l)));
+        limited.Errors.AddRange(Errors);
+        limited.Warnings.AddRange(Warnings);
+        limited.Warnings.Add($"Export limited to the first {count} of {fiches.Count} fiches (and the resources they use)");
+        return limited;
+    }
+
     public List<(string Suffix, List<GeneratedLine> Lines)> Split(bool separateResources, int? maxFiches)
     {
         var resources = Lines.Where(l => l.Kind != LineKind.Fiche).ToList();

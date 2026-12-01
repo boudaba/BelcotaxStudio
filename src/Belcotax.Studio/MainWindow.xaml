@@ -656,6 +656,10 @@
                                         <TextBlock Text="Max fiches per file" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="4,0,6,0" />
                                         <TextBox Text="{Binding DataContext.ExportMaxFiches, RelativeSource={RelativeSource AncestorType=Window}, UpdateSourceTrigger=LostFocus}" Width="80" Tag="no limit"
                                                  ToolTip="Splits the fiches into several files. Without separate resources, each file also contains the persons and debtor its fiches need." />
+                                        <TextBlock Text="Export only the first" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="14,0,6,0" />
+                                        <TextBox Text="{Binding DataContext.ExportFicheLimit, RelativeSource={RelativeSource AncestorType=Window}, UpdateSourceTrigger=LostFocus}" Width="70" Tag="all"
+                                                 ToolTip="Test submission: only the first N fiches are exported, with the contact, debtor and beneficiaries they use. Empty = all fiches." />
+                                        <TextBlock Text="fiches" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="6,0,0,0" />
                                         <TextBlock Text="{Binding DataContext.ExportPlan, RelativeSource={RelativeSource AncestorType=Window}}" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="14,0,0,0" FontSize="11.5" />
                                     </WrapPanel>
                                     <!-- Limites annoncées par le SPF (présentation BOW 2.0) : à mettre à jour quand le maximum sera publié -->

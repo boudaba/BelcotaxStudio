@@ -196,6 +196,8 @@ public sealed class AppSettings
     public bool ExportSeparateResources { get; set; }
     /// <summary>Export : nombre maximal de fiches par fichier (null = pas de limite).</summary>
     public int? ExportMaxFiches { get; set; }
+    /// <summary>Export : seulement les N premières fiches (null = toutes) — envoi de test.</summary>
+    public int? ExportFicheLimit { get; set; }
     /// <summary>Taille et position de la fenêtre à la dernière fermeture.</summary>
     public WindowBounds? Window { get; set; }
     /// <summary>Zips du dossier Data déjà vus : seuls les nouveaux sont chargés automatiquement au démarrage.</summary>
@@ -2703,6 +2705,19 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
         }
     }
 
+    /// <summary>Exporter seulement les N premières fiches (texte vide = toutes).</summary>
+    public string ExportFicheLimit
+    {
+        get => _settings.ExportFicheLimit?.ToString() ?? "";
+        set
+        {
+            int? v = int.TryParse(value?.Trim(), out var n) && n > 0 ? n : null;
+            if (_settings.ExportFicheLimit != v) { _settings.ExportFicheLimit = v; _settings.Save(); }
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(ExportPlan));
+        }
+    }
+
     /// <summary>Ce que produira l'export avec les options actuelles (ex. « 3 files: resources + 2 × fiches »).</summary>
     public string ExportPlan
     {
@@ -2710,8 +2725,10 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
         {
             var r = Preview.Result;
             if (r is null || r.Lines.Count == 0) return "";
+            if (_settings.ExportFicheLimit is int lim) r = r.Limit(lim);
             var parts = r.Split(ExportSeparateResources, _settings.ExportMaxFiches);
-            return parts.Count == 1 ? "Export: 1 file" : $"Export: {parts.Count} files ({string.Join(", ", parts.Select(p => $"{p.Suffix.TrimStart('-')}: {p.Lines.Count} lines"))})";
+            var limited = _settings.ExportFicheLimit is int l2 && Preview.Result!.FicheCount > l2 ? $" — first {l2} of {Preview.Result.FicheCount} fiches" : "";
+            return parts.Count == 1 ? $"Export: 1 file{limited}" : $"Export{limited}: {parts.Count} files ({string.Join(", ", parts.Select(p => $"{p.Suffix.TrimStart('-')}: {p.Lines.Count} lines"))})";
         }
     }
 
@@ -2811,6 +2828,8 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
         var path = Dialogs.SaveFile("Export the Belcotax file", "JSON Lines (*.jsonl)|*.jsonl",
                                     $"belcotax-{_format.Title}-{DateTime.Now:yyyyMMdd-HHmm}{(result.Anonymized ? "-anonymized" : "")}.jsonl");
         if (path is null) return;
+        // Envoi de test : seulement les N premières fiches et leurs ressources
+        if (_settings.ExportFicheLimit is int limit && result.FicheCount > limit) result = result.Limit(limit);
         try
         {
             var (separate, max) = (ExportSeparateResources, _settings.ExportMaxFiches);

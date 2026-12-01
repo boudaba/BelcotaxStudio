@@ -383,6 +383,27 @@ Console.WriteLine("\n== Ordre des ressources dans le fichier ==");
     vm.SaveCommand.Execute(null);
 }
 
+Console.WriteLine("\n== Export limité aux N premières fiches ==");
+{
+    var full = vm.GenerateAsync().Result!;
+    var lim = full.Limit(1);
+    var f1 = full.Lines.First(l => l.Kind == LineKind.Fiche);
+    Check(lim.FicheCount == 1 && lim.Lines.Contains(f1) && lim.Lines.Where(l => l.Kind != LineKind.Fiche).All(r => StringValuesOf(f1).Contains(r.Key!))
+          && lim.Lines.Count(l => l.Kind == LineKind.Person) == 1 && lim.Warnings.Last().Contains("first 1 of"),
+          $"1 fiche : {lim.Lines.Count} lignes ({string.Join(", ", lim.Lines.Select(l => l.Kind))})");
+    Check(full.Limit(0) == full && full.Limit(99) == full, "0 ou plus que le total : tout est exporté");
+    vm.ExportFicheLimit = "2";
+    Check(vm.ExportPlan.Contains("first 2 of"), "plan d'export : " + vm.ExportPlan);
+    var limDir = Path.Combine(outDir, "limit"); Directory.CreateDirectory(limDir);
+    dlg.NextSave = Path.Combine(limDir, "test.jsonl");
+    vm.ExportCommand.Execute(null); vm.WhenIdle().Wait();
+    var exported = File.ReadAllLines(Path.Combine(limDir, "test.jsonl"));
+    Check(exported.Count(l => l.Contains("urn:f:d:")) == 2, $"fichier exporté : 2 fiches ({exported.Length} lignes)");
+    vm.ExportFicheLimit = "";
+    Check(vm.ExportFicheLimit == "" && !vm.ExportPlan.Contains("first"), "vide = toutes les fiches");
+}
+static HashSet<string> StringValuesOf(GeneratedLine l) => l.Json.Select(kv => kv.Value?.ToString() ?? "").ToHashSet();
+
 Console.WriteLine("\n== Ressources partagées entre types de fiche ==");
 {
     var debtor = vm.Resources.First(r => r.Model.Name == "Debtor");
