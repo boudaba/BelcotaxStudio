@@ -100,6 +100,9 @@
                     <DockPanel Grid.Row="1" Margin="0,0,0,8">
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Visibility="{Binding IsNotDirectoryEntry, Converter={StaticResource BoolToVis}}">
                             <Button Content="◀" Command="{Binding PrevRowCommand}" Style="{StaticResource GhostButton}" ToolTip="Previous row" />
+                            <TextBlock Text="Preview row" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="4,0" />
+                            <TextBox Text="{Binding PreviewRowText, UpdateSourceTrigger=PropertyChanged, Delay=500}" Width="64" HorizontalContentAlignment="Center"
+                                     ToolTip="Row number in the Excel / CSV file to base the preview on (as shown in the Source tab). Type it, or use ◀ ▶." />
                             <TextBlock Text="{Binding PreviewRowLabel}" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="4,0" />
                             <Button Content="▶" Command="{Binding NextRowCommand}" Style="{StaticResource GhostButton}" ToolTip="Next row" Margin="0" />
                         </StackPanel>

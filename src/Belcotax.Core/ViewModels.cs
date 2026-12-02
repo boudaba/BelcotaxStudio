@@ -1137,9 +1137,35 @@ public sealed class MappingViewModel : ObservableObject
         {
             var max = (_source?.Loaded?.DataRows.Count ?? 1) - 1;
             value = Math.Clamp(value, 0, Math.Max(0, max));
-            if (SetProperty(ref _previewIndex, value)) { OnPropertyChanged(nameof(PreviewRowLabel)); RefreshPreview(); }
+            if (SetProperty(ref _previewIndex, value)) { OnPropertyChanged(nameof(PreviewRowLabel)); OnPropertyChanged(nameof(PreviewRowText)); RefreshPreview(); }
             NextRowCommand.Refresh();
             PrevRowCommand.Refresh();
+        }
+    }
+
+    /// <summary>
+    /// N° de ligne du fichier (Excel ou CSV, comme affiché à gauche de la feuille) sur lequel baser l'aperçu.
+    /// Une ligne hors données (en-tête, ligne ignorée) prend la ligne de données la plus proche qui suit.
+    /// </summary>
+    public string PreviewRowText
+    {
+        get
+        {
+            var l = _source?.Loaded;
+            return l is null || l.DataRows.Count == 0 ? "" : LoadedSource.DisplayRow(l.DataRows[Math.Min(_previewIndex, l.DataRows.Count - 1)]).ToString();
+        }
+        set
+        {
+            var l = _source?.Loaded;
+            if (l is null || l.DataRows.Count == 0 || !int.TryParse(value?.Trim(), out var wanted)) { OnPropertyChanged(); return; }
+            var idx = 0;
+            for (var i = 0; i < l.DataRows.Count; i++)
+            {
+                idx = i;
+                if (LoadedSource.DisplayRow(l.DataRows[i]) >= wanted) break;
+            }
+            PreviewIndex = idx;
+            OnPropertyChanged();
         }
     }
 
@@ -1150,7 +1176,7 @@ public sealed class MappingViewModel : ObservableObject
             if (IsResource && Scope == ResourceScope.Fixed) return "Preview: fixed values";
             var l = _source?.Loaded;
             if (l is null || l.DataRows.Count == 0) return "Preview: no rows";
-            return $"Preview: row {LoadedSource.DisplayRow(l.DataRows[_previewIndex])} ({_previewIndex + 1}/{l.DataRows.Count})";
+            return $"({_previewIndex + 1}/{l.DataRows.Count})";
         }
     }
 
