@@ -741,4 +741,9 @@
             </Setter.Value>
         </Setter>
     </Style>
+    <!-- Élément de liste déroulante tronqué : une longue valeur (en-tête de colonne) n'élargit plus le menu ; texte complet en infobulle -->
+    <DataTemplate x:Key="TrimmedItem">
+        <TextBlock Text="{Binding}" MaxWidth="360" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" ToolTip="{Binding}" />
+    </DataTemplate>
+
 </ResourceDictionary>
