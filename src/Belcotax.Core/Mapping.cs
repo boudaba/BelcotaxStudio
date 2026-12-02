@@ -375,8 +375,8 @@ public static class ValueConverter
             case "boolean":
                 return v.ToLowerInvariant() switch
                 {
-                    "1" or "oui" or "true" or "vrai" or "ja" or "x" => (JsonValue.Create(true), null),
-                    "0" or "non" or "false" or "faux" or "nee" => (JsonValue.Create(false), null),
+                    "1" or "oui" or "true" or "vrai" or "ja" or "x" or "y" or "yes" or "o" or "j" => (JsonValue.Create(true), null),
+                    "0" or "non" or "false" or "faux" or "nee" or "n" or "no" => (JsonValue.Create(false), null),
                     _ => (null, $"\"{raw}\" is not yes/no")
                 };
         }
@@ -456,8 +456,8 @@ public static class ValueConverter
         }
         // oui / non vers les codes 1 / 0 quand c'est le sens du choix
         var norm = Normalize(v);
-        if (norm is "oui" or "ja" or "yes" or "x" or "vrai" && choices.Any(c => c.Value == "1") && choices.Any(c => c.Value == "0")) return "1";
-        if (norm is "non" or "nee" or "no" or "faux" && choices.Any(c => c.Value == "0")) return "0";
+        if (norm is "oui" or "ja" or "yes" or "y" or "o" or "j" or "x" or "vrai" or "true" && choices.Any(c => c.Value == "1") && choices.Any(c => c.Value == "0")) return "1";
+        if (norm is "non" or "nee" or "no" or "n" or "faux" or "false" && choices.Any(c => c.Value == "0")) return "0";
         return null;
     }
 

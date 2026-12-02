@@ -818,6 +818,9 @@ Console.WriteLine("\n== Codes pays ==");
     Check(t.Lookup("Atlantide") is null && t.Lookup("XYZ") is null && t.Lookup("Bruxelles") is null && t.Lookup("N/A") is null, "valeurs sans pays : non reconnues (pas de faux positif)");
     Check(t.Resolve("Belgiun")!.IsApproximate && !t.Resolve("Belgium")!.IsApproximate, "faute de frappe signalée comme approximative, nom exact non");
     var addrL = vm.Catalog!.Resources.First(r => r.Kind == LineKind.Person).Fields.First(f => f.Path == "a.l");
+    var yn = vm.Catalog!.Fiches.SelectMany(fi => fi.Fields).First(f => f.Choices.Count == 2 && f.Choices.Any(c => c.Value == "0") && f.Choices.Any(c => c.Value == "1"));
+    Check(ValueConverter.Convert("Y", yn).Node?.ToString() == "1" && ValueConverter.Convert("n", yn).Node?.ToString() == "0" && ValueConverter.Convert("N", yn).Node?.ToString() == "0",
+          $"zone {yn.Path} (0/1) : Y → 1, N → 0");
     var (okNode, _) = ValueConverter.Convert("Pays-Bas", addrL);
     var (_, unkErr) = ValueConverter.Convert("Atlantide", addrL);
     Check(okNode?.ToString() == "129" && unkErr!.Contains("Country codes"), $"conversion a.l : Pays-Bas → {okNode} ; Atlantide → {unkErr}");
