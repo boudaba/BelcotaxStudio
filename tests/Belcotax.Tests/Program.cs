@@ -77,6 +77,14 @@ var k = F(pers, "k"); k.Value = "PERS-{Matricule}";
 Console.WriteLine($"Personne aperçu ligne 1 : ssin={F(pers, "i.ssin").Preview} k={k.Preview}");
 pers.NextRowCommand.Execute(null); pers.NextRowCommand.Execute(null);
 Console.WriteLine($"{pers.PreviewRowLabel} : ssin={F(pers, "i.ssin").Preview}");
+{
+    var c0 = pers.ColumnSamples; pers.PreviewRowText = "2"; var c1 = pers.ColumnSamples; pers.PreviewRowText = "4"; var c2 = pers.ColumnSamples;
+    Console.WriteLine("samples r2=" + string.Join(" | ", c1.Take(3)) + "  r4=" + string.Join(" | ", c2.Take(3)) + "  idx=" + pers.PreviewIndex);
+    Check(c1.Count > 0 && !c1.SequenceEqual(c2), "Preview row : les valeurs des colonnes suivent la ligne choisie");
+    pers.PreviewRowText = "2"; var s2 = pers.ColumnChoices[0].Sample; pers.PreviewRowText = "4";
+    Check(pers.ColumnChoices.Count > 0 && s2 != pers.ColumnChoices[0].Sample && pers.ColumnChoices[0].Sample == c2[pers.ColumnChoices[0].Name],
+          $"listes de colonnes : valeur de la ligne d'aperçu ({s2} → {pers.ColumnChoices[0].Sample})");
+}
 Console.WriteLine("JSON personne (aperçu) : " + pers.PreviewJson.Replace("\n", " ").Replace("  ", ""));
 
 // Mapping de la fiche

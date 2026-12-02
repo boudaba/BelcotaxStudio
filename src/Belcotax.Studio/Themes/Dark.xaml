@@ -1,6 +1,5 @@
 ﻿<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-                    xmlns:local="clr-namespace:Belcotax.Studio">
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <!-- ===== Palette ===== -->
     <Color x:Key="BgColor">#FF1B1C1F</Color>
@@ -743,20 +742,12 @@
         </Setter>
     </Style>
     <!-- Élément de liste déroulante tronqué : une longue valeur (en-tête de colonne) n'élargit plus le menu ; texte complet en infobulle -->
-    <local:ColumnSampleConverter x:Key="ColumnSample" />
-    <!-- Colonne + sa valeur sur la ligne d'aperçu (ComboBox.Tag = dictionnaire des valeurs) -->
+    <!-- Colonne (ColumnChoice) + sa valeur sur la ligne d'aperçu, en gris à droite -->
     <DataTemplate x:Key="ColumnItem">
-        <DockPanel MaxWidth="420" ToolTip="{Binding}">
-            <TextBlock DockPanel.Dock="Right" Foreground="{StaticResource TextDimBrush}" FontSize="11.5" Margin="10,0,0,0" MaxWidth="160"
-                       TextTrimming="CharacterEllipsis" TextWrapping="NoWrap">
-                <TextBlock.Text>
-                    <MultiBinding Converter="{StaticResource ColumnSample}">
-                        <Binding />
-                        <Binding Path="Tag" RelativeSource="{RelativeSource AncestorType=ComboBox}" />
-                    </MultiBinding>
-                </TextBlock.Text>
-            </TextBlock>
-            <TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+        <DockPanel MaxWidth="420" ToolTip="{Binding Name}">
+            <TextBlock DockPanel.Dock="Right" Text="{Binding Sample}" Foreground="{StaticResource TextDimBrush}" FontSize="11.5" Margin="10,0,0,0" MaxWidth="160"
+                       TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
         </DockPanel>
     </DataTemplate>
     <DataTemplate x:Key="TrimmedItem">

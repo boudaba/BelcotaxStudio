@@ -821,6 +821,9 @@ public sealed class MappingViewModel : ObservableObject
     public ObservableCollection<string> Columns { get; } = new();
     /// <summary>Colonnes précédées d'un choix vide (pour « aucune »).</summary>
     public ObservableCollection<string> ColumnsWithNone { get; } = new() { NoColumn };
+    /// <summary>Colonnes avec leur valeur sur la ligne d'aperçu (listes déroulantes du mapping). Objets stables : seule la valeur change.</summary>
+    public ObservableCollection<ColumnChoice> ColumnChoices { get; } = new();
+    public ObservableCollection<ColumnChoice> ColumnChoicesWithNone { get; } = new() { new ColumnChoice(NoColumn) };
     public const string NoColumn = "(none)";
 
     /// <param name="isDirectoryEntry">Entrée de l'annuaire (🏢 Directory) : valeurs saisies seulement, avec des codes de recherche.</param>
@@ -1091,6 +1094,9 @@ public sealed class MappingViewModel : ObservableObject
         var fresh = (_source?.Columns ?? Enumerable.Empty<string>()).ToList();
         Sync(Columns, fresh);
         Sync(ColumnsWithNone, fresh.Prepend(NoColumn).ToList());
+        SyncChoices(ColumnChoices, fresh);
+        SyncChoices(ColumnChoicesWithNone, fresh.Prepend(NoColumn).ToList());
+        UpdateColumnSamples();
         // Colonnes enregistrées par leur en-tête (« Brut ») ou leur lettre (« C ») : on affiche le libellé actuel (« C · Brut »)
         if (_source?.Loaded is { } loaded)
         {
@@ -1105,6 +1111,26 @@ public sealed class MappingViewModel : ObservableObject
         OnPropertyChanged(nameof(RequiredColumn));
         OnPropertyChanged(nameof(PreviewRowLabel));
         RefreshPreview();
+    }
+
+    private static void SyncChoices(ObservableCollection<ColumnChoice> target, List<string> fresh)
+    {
+        for (var i = target.Count - 1; i >= 0; i--)
+            if (!fresh.Contains(target[i].Name)) target.RemoveAt(i);
+        for (var i = 0; i < fresh.Count; i++)
+        {
+            var at = -1;
+            for (var j = 0; j < target.Count; j++) if (target[j].Name == fresh[i]) { at = j; break; }
+            if (at < 0) target.Insert(i, new ColumnChoice(fresh[i]));
+            else if (at != i) target.Move(at, i);
+        }
+    }
+
+    private void UpdateColumnSamples()
+    {
+        var samples = ColumnSamples;
+        foreach (var c in ColumnChoices.Concat(ColumnChoicesWithNone))
+            c.Sample = samples.TryGetValue(c.Name, out var v) ? v : "";
     }
 
     private static void Sync(ObservableCollection<string> target, List<string> fresh)
@@ -1219,6 +1245,7 @@ public sealed class MappingViewModel : ObservableObject
         OnPropertyChanged(nameof(PreviewJson));
         OnPropertyChanged(nameof(PreviewRowLabel));
         OnPropertyChanged(nameof(ColumnSamples));
+        UpdateColumnSamples();
     }
 
     /// <summary>JSON de la ligne d'aperçu (références affichées telles quelles).</summary>
@@ -3517,4 +3544,14 @@ public sealed class CountriesViewModel : ObservableObject
         try { CountryTable.Current.Save(); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _main.Status = $"Could not save the country codes: {ex.Message}"; }
     }
+}
+
+/// <summary>Colonne de la source + sa valeur sur la ligne d'aperçu.</summary>
+public sealed class ColumnChoice : ObservableObject
+{
+    public ColumnChoice(string name) => Name = name;
+    public string Name { get; }
+    private string _sample = "";
+    public string Sample { get => _sample; set => SetProperty(ref _sample, value); }
+    public override string ToString() => Name;
 }

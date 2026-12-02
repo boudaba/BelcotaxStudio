@@ -85,7 +85,7 @@
                                 </StackPanel>
                                 <StackPanel Margin="0,0,14,6" Width="220" Visibility="{Binding IsFiche, Converter={StaticResource BoolToVis}}">
                                     <TextBlock Text="Skip rows where this column is empty" Style="{StaticResource Label}" />
-                                    <ComboBox ItemsSource="{Binding ColumnsWithNone}" ItemTemplate="{StaticResource ColumnItem}" Tag="{Binding ColumnSamples}" SelectedItem="{Binding RequiredColumn}"
+                                    <ComboBox ItemsSource="{Binding ColumnChoicesWithNone}" ItemTemplate="{StaticResource ColumnItem}" SelectedValuePath="Name" SelectedValue="{Binding RequiredColumn}"
                                               ToolTip="E.g. the employee ID: total or comment rows without an ID are skipped" />
                                 </StackPanel>
                             </WrapPanel>
@@ -202,8 +202,8 @@
                                     <DataGridTemplateColumn.CellTemplate>
                                         <DataTemplate>
                                             <Grid>
-                                                <ComboBox ItemsSource="{Binding DataContext.Columns, RelativeSource={RelativeSource AncestorType=DataGrid}}" ItemTemplate="{StaticResource ColumnItem}" Tag="{Binding DataContext.ColumnSamples, RelativeSource={RelativeSource AncestorType=DataGrid}}"
-                                                          SelectedItem="{Binding Column, UpdateSourceTrigger=PropertyChanged}"
+                                                <ComboBox ItemsSource="{Binding DataContext.ColumnChoices, RelativeSource={RelativeSource AncestorType=DataGrid}}" ItemTemplate="{StaticResource ColumnItem}"
+                                                          SelectedValuePath="Name" SelectedValue="{Binding Column, UpdateSourceTrigger=PropertyChanged}"
                                                           Visibility="{Binding IsColumnMode, Converter={StaticResource BoolToVis}}" MaxDropDownHeight="420" />
                                                 <TextBox Text="{Binding Value, UpdateSourceTrigger=PropertyChanged, Delay=300}" Tag="{Binding ValuePlaceholder}"
                                                          Visibility="{Binding IsFreeText, Converter={StaticResource BoolToVis}}" />
