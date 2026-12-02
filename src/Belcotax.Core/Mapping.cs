@@ -317,6 +317,8 @@ public static class ValueConverter
     public static (JsonNode? Node, string? Error) Convert(string raw, TargetField f, string? dateFormat = null, Dictionary<string, string>? valueMap = null)
     {
         var v = raw.Trim();
+        // Zone 0/1 reliée à la source mais vide sur cette ligne : 0 (non) par défaut
+        if (v.Length == 0 && IsZeroOne(f)) v = "0";
         if (v.Length == 0) return (null, null);
 
         if (f.Type == "array")
@@ -443,6 +445,11 @@ public static class ValueConverter
             return new DateTime(1899, 12, 30).AddDays(Math.Floor(serial)).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         return null;
     }
+
+    /// <summary>Zone qui n'accepte que 0 ou 1 : choix 0/1, ou nombre entre 0 et 1 entier.</summary>
+    public static bool IsZeroOne(TargetField f) =>
+        (f.Choices.Count == 2 && f.Choices.Any(c => c.Value == "0") && f.Choices.Any(c => c.Value == "1"))
+        || (f.Type == "integer" && f.Minimum == 0 && f.Maximum == 1);
 
     /// <summary>Oui/non dans les langues courantes et en abrégé (Y/N, O/J, X).</summary>
     public static bool? YesNo(string v) => Normalize(v) switch
