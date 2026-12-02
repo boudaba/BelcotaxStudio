@@ -505,7 +505,7 @@ public sealed class FieldViewModel : ObservableObject
         get => Model.Mode;
         set
         {
-            if (_parent.IsLocked) return; // 🔒
+            if (_parent.IsLocked) { OnPropertyChanged(); return; } // 🔒 refusé : l'écran reprend la valeur
             if (Model.Mode == value) return;
             Model.Mode = value;
             // Valeur fixe d'un code à choix : proposer la première valeur permise
@@ -542,13 +542,13 @@ public sealed class FieldViewModel : ObservableObject
     public string? Column
     {
         get => Model.Column;
-        set { if (!_parent.IsLocked && value != null && Model.Column != value) { Model.Column = value; OnPropertyChanged(); Changed(); } }
+        set { if (_parent.IsLocked) { OnPropertyChanged(); return; } if (value != null && Model.Column != value) { Model.Column = value; OnPropertyChanged(); Changed(); } }
     }
 
     public string? Value
     {
         get => Model.Value;
-        set { if (!_parent.IsLocked && Model.Value != value) { Model.Value = value; OnPropertyChanged(); Changed(); } }
+        set { if (_parent.IsLocked) { OnPropertyChanged(); return; } if (Model.Value != value) { Model.Value = value; OnPropertyChanged(); Changed(); } }
     }
 
     public IReadOnlyList<Choice> Choices => Field.Choices;
@@ -556,13 +556,13 @@ public sealed class FieldViewModel : ObservableObject
     public string? ChoiceValue
     {
         get => Model.Value;
-        set { if (!_parent.IsLocked && value != null) Value = value; }
+        set { if (_parent.IsLocked) { OnPropertyChanged(); return; } if (value != null) Value = value; }
     }
 
     public Guid? ResourceId
     {
         get => Model.ResourceId;
-        set { if (!_parent.IsLocked && value != null && Model.ResourceId != value) { Model.ResourceId = value; OnPropertyChanged(); OnPropertyChanged(nameof(SelectedResourceName)); Changed(); } }
+        set { if (_parent.IsLocked) { OnPropertyChanged(); return; } if (value != null && Model.ResourceId != value) { Model.ResourceId = value; OnPropertyChanged(); OnPropertyChanged(nameof(SelectedResourceName)); Changed(); } }
     }
 
     public string? SelectedResourceName => ResourceOptions.FirstOrDefault(o => o.Value == Model.ResourceId)?.Label;
@@ -585,7 +585,7 @@ public sealed class FieldViewModel : ObservableObject
     public TransformKind Transform
     {
         get => Model.Transform;
-        set { if (!_parent.IsLocked && Model.Transform != value) { Model.Transform = value; OnPropertyChanged(); Changed(); } }
+        set { if (_parent.IsLocked) { OnPropertyChanged(); return; } if (Model.Transform != value) { Model.Transform = value; OnPropertyChanged(); Changed(); } }
     }
 
     public bool IsDate => Field.Format == "date";
@@ -596,7 +596,7 @@ public sealed class FieldViewModel : ObservableObject
         get => IsDate ? Model.DateFormat : Model.ValueMap;
         set
         {
-            if (_parent.IsLocked) return; // 🔒
+            if (_parent.IsLocked) { OnPropertyChanged(); return; } // 🔒 refusé : l'écran reprend la valeur
             var v = string.IsNullOrWhiteSpace(value) ? null : value;
             if (IsDate) { if (Model.DateFormat == v) return; Model.DateFormat = v; }
             else { if (Model.ValueMap == v) return; Model.ValueMap = v; }
@@ -615,7 +615,7 @@ public sealed class FieldViewModel : ObservableObject
         get => Model.RegexFind;
         set
         {
-            if (_parent.IsLocked) return; // 🔒
+            if (_parent.IsLocked) { OnPropertyChanged(); return; } // 🔒 refusé : l'écran reprend la valeur
             var v = string.IsNullOrEmpty(value) ? null : value;
             if (Model.RegexFind == v) return;
             Model.RegexFind = v;
@@ -631,7 +631,7 @@ public sealed class FieldViewModel : ObservableObject
         get => Model.RegexReplace;
         set
         {
-            if (_parent.IsLocked) return; // 🔒
+            if (_parent.IsLocked) { OnPropertyChanged(); return; } // 🔒 refusé : l'écran reprend la valeur
             var v = string.IsNullOrEmpty(value) ? null : value;
             if (Model.RegexReplace == v) return;
             Model.RegexReplace = v;
@@ -646,7 +646,7 @@ public sealed class FieldViewModel : ObservableObject
         get => Model.RegexOnlyWhenAnonymized;
         set
         {
-            if (_parent.IsLocked) return; // 🔒
+            if (_parent.IsLocked) { OnPropertyChanged(); return; } // 🔒 refusé : l'écran reprend la valeur
             if (Model.RegexOnlyWhenAnonymized == value) return;
             Model.RegexOnlyWhenAnonymized = value;
             OnPropertyChanged();
@@ -767,7 +767,8 @@ public sealed class MappingViewModel : ObservableObject
         get => (Model as ResourceMapping)?.Codes;
         set
         {
-            if (Model is not ResourceMapping rm || IsLocked) return;
+            if (IsLocked) { OnPropertyChanged(); return; } // 🔒
+            if (Model is not ResourceMapping rm) return;
             var v = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
             if (rm.Codes == v) return;
             rm.Codes = v;
@@ -812,7 +813,7 @@ public sealed class MappingViewModel : ObservableObject
     public string Name
     {
         get => Model.Name;
-        set { if (!IsLocked && Model.Name != value) { Model.Name = value; OnPropertyChanged(); OnPropertyChanged(nameof(Display)); _main.OnResourcesRenamed(); } }
+        set { if (IsLocked) { OnPropertyChanged(); return; } if (Model.Name != value) { Model.Name = value; OnPropertyChanged(); OnPropertyChanged(nameof(Display)); _main.OnResourcesRenamed(); } }
     }
 
     // ---------- Verrou 🔒 : pas de modification par inadvertance ----------
@@ -832,6 +833,7 @@ public sealed class MappingViewModel : ObservableObject
             AutoMapCommand.Refresh();
             ClearCommand.Refresh();
             _main.MarkDirty();
+            _main.NotifyLocks();
         }
     }
 
@@ -929,6 +931,7 @@ public sealed class MappingViewModel : ObservableObject
         get => _source;
         set
         {
+            if (IsLocked) { OnPropertyChanged(); return; } // 🔒
             if (ReferenceEquals(_source, value)) return;
             if (value is null && _main.Sources.Contains(_source!)) return; // null transitoire (liste rechargée)
             if (_source != null) _source.Reloaded -= OnSourceReloaded;
@@ -953,6 +956,7 @@ public sealed class MappingViewModel : ObservableObject
         get => (Model as ResourceMapping)?.Scope ?? ResourceScope.Fixed;
         set
         {
+            if (IsLocked) { OnPropertyChanged(); return; } // 🔒
             if (Model is not ResourceMapping rm || rm.Scope == value) return;
             rm.Scope = value;
             OnPropertyChanged();
@@ -972,6 +976,7 @@ public sealed class MappingViewModel : ObservableObject
         get => (Model as FicheMapping)?.RequiredColumn ?? NoColumn;
         set
         {
+            if (IsLocked) { OnPropertyChanged(); return; } // 🔒
             if (value is null || Model is not FicheMapping fm) return; // null = liste rechargée, pas un choix
             var v = value == NoColumn ? null : value;
             if (fm.RequiredColumn == v) return;
@@ -984,7 +989,7 @@ public sealed class MappingViewModel : ObservableObject
     public bool Enabled
     {
         get => (Model as FicheMapping)?.Enabled ?? true;
-        set { if (Model is FicheMapping fm && fm.Enabled != value) { fm.Enabled = value; OnPropertyChanged(); } }
+        set { if (IsLocked) { OnPropertyChanged(); return; } if (Model is FicheMapping fm && fm.Enabled != value) { fm.Enabled = value; OnPropertyChanged(); } }
     }
 
     // ---------- Liste des zones ----------
@@ -1747,6 +1752,8 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
 
     private void OnFormatChanged()
     {
+        LockAllCommand.Refresh();
+        NotifyLocks();
         OnPropertyChanged(nameof(RemoveLabel));
         OnPropertyChanged(nameof(ShareLabel));
         OpenSharedPickerCommand.Refresh();
@@ -2154,6 +2161,31 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
         SelectedResource = vm;
         OnResourcesRenamed();
         MarkDirty();
+    }
+
+    // ---------- Verrou général 🔒 : toutes les ressources et fiches du type de fiche ----------
+
+    /// <summary>Tout est verrouillé (ressources et fiches) : rien n'est modifiable jusqu'au déverrouillage.</summary>
+    public bool AllLocked => Resources.Count + Fiches.Count > 0 && Resources.Concat(Fiches).All(m => m.IsLocked);
+    public string LockAllIcon => AllLocked ? "\uE72E" : "\uE785";
+    public string LockAllLabel => AllLocked ? "Unlock all" : "Lock all";
+
+    /// <summary>Verrouille tout (ou déverrouille tout si tout est déjà verrouillé) ; enregistré avec la configuration.</summary>
+    public RelayCommand LockAllCommand => _lockAll ??= new RelayCommand(() =>
+    {
+        var lockIt = !AllLocked;
+        foreach (var m in Resources.Concat(Fiches)) m.IsLocked = lockIt;
+        NotifyLocks();
+        SaveCurrent();
+        Status = lockIt ? $"🔒 All resources and fiches of {_format?.Title} are locked until you unlock them." : "🔓 Unlocked: you can change the resources and fiches.";
+    }, () => _format != null);
+    private RelayCommand? _lockAll;
+
+    internal void NotifyLocks()
+    {
+        OnPropertyChanged(nameof(AllLocked));
+        OnPropertyChanged(nameof(LockAllIcon));
+        OnPropertyChanged(nameof(LockAllLabel));
     }
 
     // ---------- Ordre des ressources dans le fichier ----------

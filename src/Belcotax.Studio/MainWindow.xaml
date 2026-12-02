@@ -353,6 +353,12 @@
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock Text="✓ auto-saved" Style="{StaticResource Dim}" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,14,0"
                                Visibility="{Binding HasFormat, Converter={StaticResource BoolToVis}}" />
+                    <Button Command="{Binding LockAllCommand}" ToolTip="Lock (or unlock) all the resources and fiches of this certificate type at once: nothing can be changed by mistake until you unlock.">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="{Binding LockAllIcon}" FontFamily="Segoe MDL2 Assets" FontSize="13" VerticalAlignment="Center" Margin="0,0,6,0" />
+                            <TextBlock Text="{Binding LockAllLabel}" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
                     <Button Content="🗂  Key registry" Command="{Binding OpenRegistryCommand}"
                             ToolTip="Keeps the keys of persons and organisations from one year to the next (optional)" />
                     <Button Content="🏢  Directory" Command="{Binding OpenDirectoryCommand}"

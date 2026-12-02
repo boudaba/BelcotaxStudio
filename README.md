@@ -72,7 +72,7 @@ Par défaut, les personnes, les contacts et les organisations (nom `n.*`, n° BC
 
 Le choix est enregistré avec la configuration du type de fiche.
 
-**Verrou 🔒** (en haut d'une ressource, d'une fiche ou d'une entrée de l'annuaire) : **Lock** rend l'élément non modifiable, ce qui évite de le changer par inadvertance. Le titre, les codes, les zones, la suggestion automatique, « Clear all » et la suppression sont alors bloqués. Un cadenas s'affiche dans les listes, et **Unlock** le rend à nouveau modifiable. Le verrou est enregistré avec la configuration.
+**Verrou 🔒** (en haut d'une ressource, d'une fiche ou d'une entrée de l'annuaire) : **Lock** rend l'élément non modifiable, ce qui évite de le changer par inadvertance. Le titre, les codes, les zones, la suggestion automatique, « Clear all » et la suppression sont alors bloqués. Un cadenas s'affiche dans les listes, et **Unlock** le rend à nouveau modifiable. Le verrou est enregistré avec la configuration. Le bouton **Lock all / Unlock all** de la barre du haut verrouille ou déverrouille d'un coup toutes les ressources (Debtor compris) et les fiches du type de fiche : elles restent verrouillées, même après un redémarrage, jusqu'à ce que vous les déverrouilliez.
 
 **🗂 Key registry** (en haut, option à activer) : retient d'une année à l'autre les clés des personnes et organisations déclarées, dans `Data\registry.json`. À chaque export, chaque personne et organisation envoyée y est notée avec sa clé, son n° national ou BCE, son nom, son prénom, sa date de naissance, son code postal, les années et les types de fiche. À la génération suivante, une personne ou une société retrouvée reçoit la **même clé**, et les fiches suivent. La recherche se fait dans cet ordre :
 1. le n° national ;

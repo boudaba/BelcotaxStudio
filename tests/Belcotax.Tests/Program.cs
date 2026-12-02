@@ -445,6 +445,22 @@ Console.WriteLine("\n== Verrou 🔒 sur une ressource ==");
     Check(!res.IsLocked && nf.Value == "test", "déverrouillée : modifiable à nouveau");
     nf.Value = oldVal; nf.Mode = oldMode;
     vm.SaveCommand.Execute(null);
+
+    // Tout verrouiller : ressources (Debtor compris) et fiche, jusqu'au déverrouillage, retenu au rechargement
+    Check(!vm.AllLocked && vm.LockAllLabel == "Lock all", "bouton « Lock all »");
+    vm.LockAllCommand.Execute(null);
+    Check(vm.AllLocked && vm.Resources.All(r => r.IsLocked) && vm.Fiches.All(f => f.IsLocked) && vm.LockAllLabel == "Unlock all", "tout verrouillé : " + vm.Status);
+    var fz = vm.SelectedFiche!.VisibleFields.First(f => f.IsUsed && f.Mode == MappingMode.Column);
+    var (fm0, fc0) = (fz.Mode, fz.Column);
+    fz.Mode = MappingMode.None; fz.Column = "X";
+    var fiche0 = vm.SelectedFiche!;
+    var req0 = fiche0.RequiredColumn; fiche0.RequiredColumn = fiche0.ColumnsWithNone.Last();
+    Check(fz.Mode == fm0 && fz.Column == fc0 && fiche0.RequiredColumn == req0, "écran Mapping : zones et « Skip rows » non modifiables");
+    vm.SelectedFormat = vm.FormatOptions.First(f => f.Title == "281.50"); vm.WhenIdle().Wait();
+    vm.SelectedFormat = vm.FormatOptions.First(f => f.Title == "281.10"); vm.WhenIdle().Wait();
+    Check(vm.AllLocked, "toujours verrouillé après changement de format (jusqu'au déverrouillage)");
+    vm.LockAllCommand.Execute(null);
+    Check(!vm.AllLocked && vm.Resources.All(r => !r.IsLocked), "Unlock all : tout est modifiable");
 }
 
 Console.WriteLine("\n== Export sans les fiches en erreur ==");
