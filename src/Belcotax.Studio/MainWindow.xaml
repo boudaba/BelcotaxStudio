@@ -314,8 +314,9 @@
 
         <!-- ===== Barre du haut : choix de l'attestation ===== -->
         <Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1" Padding="14,10">
-            <DockPanel LastChildFill="False">
-                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+            <!-- WrapPanel : sur un petit écran, les boutons de droite passent à la ligne au lieu de disparaître -->
+            <WrapPanel Orientation="Horizontal">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,2,24,2">
                     <Border Width="30" Height="30" CornerRadius="7" Background="{StaticResource AccentBrush}" Margin="0,0,10,0">
                         <TextBlock Text="B" FontWeight="Bold" FontSize="16" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
@@ -347,13 +348,13 @@
                     <ComboBox ItemsSource="{Binding FormatOptions}" SelectedItem="{Binding SelectedFormat}" DisplayMemberPath="DisplayName"
                               Style="{StaticResource FilterComboBox}" Tag="{Binding FormatFilter, Mode=TwoWay}"
                               DropDownOpened="OnFilterComboOpened" DropDownClosed="OnFilterComboClosed"
-                              Width="460" MaxDropDownHeight="480" IsEnabled="{Binding HasCatalog}"
+                              Width="340" MaxDropDownHeight="480" IsEnabled="{Binding HasCatalog}"
                               ToolTip="Types ticked in the preferences. Each type's configuration is saved automatically." />
                     <Button Content="Reset" Command="{Binding ResetFormatCommand}" Style="{StaticResource GhostButton}" Margin="6,0,0,0"
                             ToolTip="Erase this type's configuration and start over" />
                 </StackPanel>
 
-                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,2">
                     <TextBlock Text="✓ auto-saved" Style="{StaticResource Dim}" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,14,0"
                                Visibility="{Binding HasFormat, Converter={StaticResource BoolToVis}}" />
                     <Button Command="{Binding LockAllCommand}" ToolTip="Lock (or unlock) all the resources and fiches of this certificate type at once: nothing can be changed by mistake until you unlock.">
@@ -371,7 +372,7 @@
                     <Button Content="⚙  Preferences" Command="{Binding OpenPreferencesCommand}" Margin="0"
                             ToolTip="Certificate types offered, SPF schemas, language" />
                 </StackPanel>
-            </DockPanel>
+            </WrapPanel>
         </Border>
 
         <!-- ===== Navigation et pages ===== -->
