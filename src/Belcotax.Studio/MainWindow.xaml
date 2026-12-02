@@ -261,7 +261,7 @@
                                 </DataGridTemplateColumn>
 
                                 <!-- Aperçu -->
-                                <DataGridTemplateColumn Header="Preview" Width="*" MinWidth="140" IsReadOnly="True">
+                                <DataGridTemplateColumn Header="Preview" Width="320" MinWidth="140" IsReadOnly="True">
                                     <DataGridTemplateColumn.CellTemplate>
                                         <DataTemplate>
                                             <TextBlock Text="{Binding Preview}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Preview}"
@@ -764,7 +764,7 @@
                                         <DataGridTextColumn Header="Type" Binding="{Binding Title}" Width="190" />
                                         <DataGridTextColumn Header="Key (k)" Binding="{Binding Key}" Width="140" />
                                         <DataGridTextColumn Header="Origin" Binding="{Binding Origin}" Width="170" />
-                                        <DataGridTextColumn Header="Message" Binding="{Binding FirstMessage}" Width="*" MinWidth="120">
+                                        <DataGridTextColumn Header="Message" Binding="{Binding FirstMessage}" Width="560" MinWidth="120">
                                             <DataGridTextColumn.ElementStyle>
                                                 <Style TargetType="TextBlock">
                                                     <Setter Property="TextTrimming" Value="CharacterEllipsis" />
@@ -947,7 +947,7 @@
                                         </DataGridTemplateColumn.CellTemplate>
                                     </DataGridTemplateColumn>
                                     <DataGridTextColumn Header="Fiche" Binding="{Binding Title}" Width="90" IsReadOnly="True" FontWeight="SemiBold" />
-                                    <DataGridTextColumn Header="Description" Binding="{Binding Description}" Width="*" IsReadOnly="True">
+                                    <DataGridTextColumn Header="Description" Binding="{Binding Description}" Width="560" MinWidth="120" IsReadOnly="True">
                                         <DataGridTextColumn.ElementStyle>
                                             <Style TargetType="TextBlock">
                                                 <Setter Property="TextWrapping" Value="Wrap" />
@@ -1386,7 +1386,7 @@
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTemplateColumn Header="Country (INS code)" Width="*">
+                            <DataGridTemplateColumn Header="Country (INS code)" Width="340" MinWidth="160">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <StackPanel>
