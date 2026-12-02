@@ -1016,6 +1016,8 @@ public sealed class Generator
         if (fm.Mode is MappingMode.Resource or MappingMode.Lookup) return (null, null);
         var raw = EvaluateRaw(fm, ctx, out var error);
         if (error != null) return (null, error);
+        // Zone 0/1 reliée (colonne, cellule, modèle) mais cellule vide : 0 par défaut
+        if (raw is null && fm.Mode is MappingMode.Column or MappingMode.Cell or MappingMode.Template && ValueConverter.IsZeroOne(field)) raw = "";
         if (raw is null) return (null, null);
         var map = ValueConverter.ParseValueMap(fm.ValueMap);
         var (node, err) = ValueConverter.Convert(raw, field, fm.DateFormat, map.Count > 0 ? map : null);

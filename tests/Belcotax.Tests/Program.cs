@@ -822,6 +822,12 @@ Console.WriteLine("\n== Codes pays ==");
     Check(ValueConverter.Convert("Y", yn).Node?.ToString() == "1" && ValueConverter.Convert("n", yn).Node?.ToString() == "0" && ValueConverter.Convert("N", yn).Node?.ToString() == "0",
           $"zone {yn.Path} (0/1) : Y → 1, N → 0");
     Check(ValueConverter.Convert("", yn).Node?.ToString() == "0" && ValueConverter.Convert("", addrL).Node is null, "zone 0/1 vide → 0 ; autre zone vide → rien");
+    {
+        var g0 = vm.CreateGenerator()!; var ld0 = vm.Sources.First(s0 => s0.Loaded != null).Loaded!; var ctx0 = new RowContext(ld0, ld0.DataRows[0], 1);
+        var e01 = g0.Evaluate(new FieldMapping { Mode = MappingMode.Cell, Value = "Z999" }, yn, ctx0);
+        var eAd = g0.Evaluate(new FieldMapping { Mode = MappingMode.Cell, Value = "Z999" }, addrL, ctx0);
+        Check(e01.Node?.ToString() == "0" && e01.Error is null && eAd.Node is null, $"cellule vide reliée à une zone 0/1 → 0 dans l'aperçu ({e01.Node?.ToString() ?? e01.Error ?? "rien"})");
+    }
     var yn2 = vm.Catalog!.Fiches.SelectMany(fi => fi.Fields).FirstOrDefault(f => f.Type is "integer" or "number" && f.Minimum == 0 && f.Maximum == 1);
     Check(yn2 is null || (ValueConverter.Convert("Y", yn2).Node?.ToString() == "1" && ValueConverter.Convert("N", yn2).Node?.ToString() == "0"),
           $"zone numérique 0/1 {yn2?.Path} : Y → 1, N → 0");
