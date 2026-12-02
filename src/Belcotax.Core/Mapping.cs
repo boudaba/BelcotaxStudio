@@ -32,6 +32,18 @@ public enum MappingMode
     Lookup
 }
 
+/// <summary>Utilisation de la regex d'une zone.</summary>
+public enum RegexMode
+{
+    /// <summary>Remplacer ce qui est trouvé par le texte de remplacement (vide = supprimer).</summary>
+    Replace,
+    /// <summary>
+    /// Ne garder que ce qui est trouvé : la 1re correspondance, ou son 1er groupe ( ) s'il y en a ;
+    /// avec un texte de remplacement, celui-ci met en forme le résultat ($1, $2…). Rien trouvé : zone vide.
+    /// </summary>
+    Extract
+}
+
 public enum TransformKind
 {
     None,
@@ -72,6 +84,8 @@ public sealed class FieldMapping
     public string? RegexReplace { get; set; }
     /// <summary>La regex ne s'applique que lorsque l'anonymisation est activée (masquer une donnée sensible).</summary>
     public bool RegexOnlyWhenAnonymized { get; set; }
+    /// <summary>Replace : remplacer ce qui est trouvé ; Extract : ne garder que ce qui est trouvé (1er groupe s'il y en a).</summary>
+    public RegexMode RegexMode { get; set; } = RegexMode.Replace;
 
     [JsonIgnore] public bool IsUsed => Mode != MappingMode.None;
 }
@@ -857,7 +871,7 @@ public sealed class Generator
         v = ValueConverter.ApplyTransform(v, fm.Transform);
         if (!string.IsNullOrEmpty(fm.RegexFind) && (!fm.RegexOnlyWhenAnonymized || Anonymizer != null))
         {
-            v = ApplyRegex(v, fm.RegexFind, fm.RegexReplace, out error);
+            v = ApplyRegex(v, fm.RegexFind, fm.RegexReplace, fm.RegexMode, out error);
             if (error != null) return null;
         }
         return v;
@@ -866,7 +880,7 @@ public sealed class Generator
     private readonly Dictionary<string, Regex?> _regexes = new(StringComparer.Ordinal);
 
     /// <summary>Rechercher / remplacer par expression régulière (délai max : la regex ne peut pas bloquer la génération).</summary>
-    private string? ApplyRegex(string value, string pattern, string? replacement, out string? error)
+    private string? ApplyRegex(string value, string pattern, string? replacement, RegexMode mode, out string? error)
     {
         error = null;
         if (!_regexes.TryGetValue(pattern, out var rx))
@@ -876,7 +890,18 @@ public sealed class Generator
             _regexes[pattern] = rx;
         }
         if (rx is null) { error ??= "invalid regex"; return null; }
-        try { return rx.Replace(value, replacement ?? "").Trim(); }
+        try
+        {
+            if (mode == RegexMode.Extract)
+            {
+                var m = rx.Match(value);
+                if (!m.Success) return null; // rien trouvé : zone vide (non envoyée)
+                var extracted = !string.IsNullOrEmpty(replacement) ? m.Result(replacement)
+                              : m.Groups.Count > 1 ? m.Groups[1].Value : m.Value;
+                return string.IsNullOrWhiteSpace(extracted) ? null : extracted.Trim();
+            }
+            return rx.Replace(value, replacement ?? "").Trim();
+        }
         catch (RegexMatchTimeoutException) { error = "the regex takes too long on this value: simplify it"; return null; }
     }
 

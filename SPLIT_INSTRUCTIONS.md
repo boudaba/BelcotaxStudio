@@ -34,7 +34,7 @@ dotnet tests/Belcotax.Tests/bin/Debug/net8.0/Belcotax.Tests.dll src/Belcotax.Stu
 ```
 
 - La dernière ligne doit être **`Tous les tests sont passés.`** et le code de sortie doit valoir 0.
-- Comptez les vérifications réussies : `… | grep -c "  ✓"`. Le nombre ne doit **jamais diminuer** par rapport à celui d'avant le découpage, qui était de **268** au moment d'écrire ces lignes.
+- Comptez les vérifications réussies : `… | grep -c "  ✓"`. Le nombre ne doit **jamais diminuer** par rapport à celui d'avant le découpage, qui était de **273** au moment d'écrire ces lignes.
 - Les tests écrivent leurs réglages dans un dossier `Data` temporaire, créé à chaque exécution (variable d'environnement `BELCOTAX_DATA`, posée au début de `Program.cs`) : chaque lancement part d'un état vierge.
 - Les lignes `✗` *sans* le mot `ÉCHEC` sont normales : ce sont des erreurs volontaires présentes dans les données d'exemple.
 

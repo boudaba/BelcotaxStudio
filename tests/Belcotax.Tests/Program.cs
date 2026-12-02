@@ -160,6 +160,20 @@ Console.WriteLine("\n== Regex dans les zones ==");
     city.RegexFind = null; city.RegexReplace = null; city.RegexOnlyWhenAnonymized = false;
     street.RegexFind = null; street.RegexReplace = null; street.RegexOnlyWhenAnonymized = false;
     Check(street.Preview == before && !street.HasRegex, "regex retirée : valeur d'origine");
+
+    // Extract : ne garder que ce qui est trouvé
+    street.RegexMode = RegexMode.Extract;
+    street.RegexFind = @"\w+$";
+    Check(street.Preview.Trim('"').Length > 0 && !street.Preview.Trim('"').Contains(' ') && before.TrimEnd('"').EndsWith(street.Preview.Trim('"')),
+          "Extract (sans groupe) : dernier mot de la rue → " + street.Preview);
+    street.RegexFind = @"^(\w+)\s+(\w+)";
+    Check(!street.Preview.Contains(' '), "Extract : 1er groupe → " + street.Preview);
+    street.RegexReplace = "$2-$1";
+    Check(street.Preview.Contains('-'), "Extract + mise en forme $2-$1 → " + street.Preview);
+    street.RegexFind = "introuvable"; street.RegexReplace = null;
+    Check(street.Preview == "" || street.Preview.Contains("not used") || !street.HasPreviewError, "Extract sans correspondance : zone vide → « " + street.Preview + " »");
+    street.RegexMode = RegexMode.Replace; street.RegexFind = null;
+    Check(street.Preview == before, "retour en mode Replace sans regex : valeur d'origine");
 }
 
 Console.WriteLine("\n== Anonymisation ==");

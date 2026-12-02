@@ -246,7 +246,10 @@
                                                          FontFamily="{StaticResource MonoFont}" FontSize="12"
                                                          ToolTip="Regular expression searched in the value (after the transformation, before the value map). Example: \D with an empty replacement keeps only the digits." />
                                                 <StackPanel Visibility="{Binding HasRegex, Converter={StaticResource BoolToVis}}" Margin="0,3,0,0">
-                                                    <TextBox Text="{Binding RegexReplace, UpdateSourceTrigger=PropertyChanged, Delay=500}" Tag="replace with (empty = remove)"
+                                                    <ComboBox ItemsSource="{x:Static core:FieldViewModel.RegexModeOptions}" SelectedValuePath="Value" DisplayMemberPath="Label"
+                                                              SelectedValue="{Binding RegexMode}" Margin="0,0,0,3" FontSize="12"
+                                                              ToolTip="Replace: replace what is found. Extract: keep only what is found (the first ( ) group if there is one); nothing found = empty zone." />
+                                                    <TextBox Text="{Binding RegexReplace, UpdateSourceTrigger=PropertyChanged, Delay=500}" Tag="{Binding RegexReplacePlaceholder}"
                                                              FontFamily="{StaticResource MonoFont}" FontSize="12"
                                                              ToolTip="Replacement text: $1, $2… insert the captured groups. Empty: what is found is removed." />
                                                     <CheckBox Content="Only when anonymized" IsChecked="{Binding RegexOnlyWhenAnonymized}" FontSize="11.5" Margin="0,3,0,0"

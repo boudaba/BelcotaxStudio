@@ -668,6 +668,31 @@ public sealed class FieldViewModel : ObservableObject
 
     public bool HasRegex => !string.IsNullOrEmpty(Model.RegexFind);
 
+    public static IReadOnlyList<Option<RegexMode>> RegexModeOptions { get; } = new[]
+    {
+        new Option<RegexMode>(RegexMode.Replace, "Replace"),
+        new Option<RegexMode>(RegexMode.Extract, "Extract")
+    };
+
+    /// <summary>Replace : remplacer ce qui est trouvé ; Extract : ne garder que ce qui est trouvé.</summary>
+    public RegexMode RegexMode
+    {
+        get => Model.RegexMode;
+        set
+        {
+            if (_parent.IsLocked) { OnPropertyChanged(); return; }
+            if (Model.RegexMode == value) return;
+            Model.RegexMode = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(RegexReplacePlaceholder));
+            Changed();
+        }
+    }
+
+    public string RegexReplacePlaceholder => Model.RegexMode == RegexMode.Extract
+        ? "format (optional), e.g. $1-$2"
+        : "replace with (empty = remove)";
+
     // ---------- Aperçu ----------
 
     public string Preview { get => _preview; private set => SetProperty(ref _preview, value); }
@@ -738,6 +763,8 @@ public sealed class FieldViewModel : ObservableObject
         OnPropertyChanged(nameof(RegexFind));
         OnPropertyChanged(nameof(RegexReplace));
         OnPropertyChanged(nameof(RegexOnlyWhenAnonymized));
+        OnPropertyChanged(nameof(RegexMode));
+        OnPropertyChanged(nameof(RegexReplacePlaceholder));
         OnPropertyChanged(nameof(HasRegex));
         OnPropertyChanged(nameof(ValuePlaceholder));
         OnPropertyChanged(nameof(Value));
