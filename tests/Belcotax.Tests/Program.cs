@@ -1040,6 +1040,12 @@ MainViewModel.BackgroundWork = true;
     Check(run.Result is null && !vm.IsBusy && vm.Status.Contains("cancelled") && vm.IsIdle && !vm.CancelCommand.CanExecute(null),
           $"annulé : « {vm.Status} », écran de nouveau disponible");
 
+    // Chargement de source : non bloquant (barre d'état), la génération / l'export restent bloquants
+    var bg = vm.RunBusyAsync<string>("Loading big.csv", p => { Thread.Sleep(300); return "ok"; }, modal: false);
+    Thread.Sleep(100);
+    Check(vm.IsBackgroundBusy && !vm.IsModalBusy && vm.BusyTitle == "Loading big.csv", "chargement d'une source : progression dans la barre d'état, écran utilisable");
+    bg.Wait();
+    Check(!vm.IsBackgroundBusy && !vm.IsBusy, "fin du chargement");
     // Traitements à la file : le second attend la fin du premier
     var order = new List<int>();
     var t1 = vm.RunBusyAsync<string>("A", _ => { Thread.Sleep(150); lock (order) order.Add(1); return "a"; });

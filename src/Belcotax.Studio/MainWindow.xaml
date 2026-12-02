@@ -497,7 +497,8 @@
                             <DockPanel Grid.Row="2">
                                 <TextBlock DockPanel.Dock="Top" Text="Data preview (rows that will be read, first 200)" Style="{StaticResource H2}" />
                                 <DataGrid ItemsSource="{Binding Preview}" AutoGenerateColumns="True" IsReadOnly="True"
-                                          AutoGeneratingColumn="OnAutoGeneratingColumn" FrozenColumnCount="1" />
+                                          AutoGeneratingColumn="OnAutoGeneratingColumn" FrozenColumnCount="1"
+                                          EnableRowVirtualization="True" EnableColumnVirtualization="True" VirtualizingPanel.VirtualizationMode="Recycling" />
                             </DockPanel>
                         </Grid>
                     </Grid>
@@ -843,6 +844,13 @@
             <DockPanel>
                 <TextBlock DockPanel.Dock="Right" Style="{StaticResource Dim}" FontSize="11.5"
                            Text="F5 generate · Ctrl+E export · Esc close preferences" />
+                <!-- Chargement d'une source : progression ici, l'écran reste utilisable -->
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="0,0,16,0" Visibility="{Binding IsBackgroundBusy, Converter={StaticResource BoolToVis}}">
+                    <TextBlock Text="{Binding BusyTitle}" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="0,0,8,0" MaxWidth="260" TextTrimming="CharacterEllipsis" />
+                    <ProgressBar Value="{Binding BusyPercent, Mode=OneWay}" Width="160" VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding BusyPercentLabel}" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="8,0" />
+                    <Button Content="Cancel" Command="{Binding CancelCommand}" Style="{StaticResource GhostButton}" Margin="0" Padding="8,1" />
+                </StackPanel>
                 <TextBlock Text="{Binding Status}" Style="{StaticResource Dim}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
             </DockPanel>
         </Border>
@@ -1421,7 +1429,7 @@
                     <Setter Property="Visibility" Value="Collapsed" />
                     <Setter Property="Opacity" Value="0" />
                     <Style.Triggers>
-                        <DataTrigger Binding="{Binding IsBusy}" Value="True">
+                        <DataTrigger Binding="{Binding IsModalBusy}" Value="True">
                             <Setter Property="Visibility" Value="Visible" />
                             <Setter Property="Cursor" Value="Wait" />
                             <DataTrigger.EnterActions>

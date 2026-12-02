@@ -60,7 +60,8 @@ public sealed record Option<T>(T Value, string Label)
 /// </summary>
 public interface IBusyRunner
 {
-    Task<T?> RunBusyAsync<T>(string title, Func<ProgressReporter, T> work, Action<T>? onDone = null) where T : class;
+    /// <param name="modal">true : fenêtre de progression qui bloque l'écran ; false : progression dans la barre d'état, l'écran reste utilisable.</param>
+    Task<T?> RunBusyAsync<T>(string title, Func<ProgressReporter, T> work, Action<T>? onDone = null, bool modal = true) where T : class;
 }
 
 /// <summary>Services propres à la plateforme (implémentés par l'application WPF).</summary>
@@ -339,7 +340,7 @@ public sealed class SourceViewModel : ObservableObject
     /// <summary>Chargement en cours (ou terminé) : la génération l'attend avant de lire la source.</summary>
     public Task LoadTask { get; private set; } = Task.CompletedTask;
 
-    private sealed record LoadOutcome(LoadedSource? Loaded, string? Error);
+    private sealed record LoadOutcome(LoadedSource? Loaded, string? Error, DataTable? Table = null);
 
     /// <summary>Relit le fichier : en arrière-plan avec barre de progression quand un runner est fourni.</summary>
     public void Reload() => LoadTask = ReloadAsync();
@@ -348,13 +349,17 @@ public sealed class SourceViewModel : ObservableObject
     {
         if (_runner is null) { Apply(TryLoad(Definition, null)); return; }
         var def = Definition;
-        var done = await _runner.RunBusyAsync($"Loading {FileName}", p => TryLoad(def, p), Apply);
+        var done = await _runner.RunBusyAsync($"Loading {FileName}", p => TryLoad(def, p), Apply, modal: false);
         if (done is null && _loaded is null) Error = "Loading cancelled — click Reload to read the file.";
     }
 
     private static LoadOutcome TryLoad(SourceDefinition def, ProgressReporter? progress)
     {
-        try { return new LoadOutcome(LoadedSource.Load(def, progress), null); }
+        try
+        {
+            var loaded = LoadedSource.Load(def, progress);
+            return new LoadOutcome(loaded, null, BuildTable(loaded)); // aperçu préparé hors du fil de l'interface
+        }
         catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException or UnauthorizedAccessException
                                          or System.Xml.XmlException or KeyNotFoundException)
         {
@@ -377,6 +382,17 @@ public sealed class SourceViewModel : ObservableObject
         }
         finally { _applying = false; }
 
+        Preview = outcome.Table ?? BuildTable(_loaded);
+        OnPropertyChanged(nameof(Sheet));
+        OnPropertyChanged(nameof(Info));
+        OnPropertyChanged(nameof(FirstDataRowPlaceholder));
+        Reloaded?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Aperçu des 200 premières lignes de données (préparé en arrière-plan lors d'un chargement).</summary>
+    private static DataTable BuildTable(LoadedSource? loaded)
+    {
+        var _loaded = loaded;
         var table = new DataTable();
         if (_loaded != null)
         {
@@ -392,11 +408,7 @@ public sealed class SourceViewModel : ObservableObject
                 table.Rows.Add(r);
             }
         }
-        Preview = table;
-        OnPropertyChanged(nameof(Sheet));
-        OnPropertyChanged(nameof(Info));
-        OnPropertyChanged(nameof(FirstDataRowPlaceholder));
-        Reloaded?.Invoke(this, EventArgs.Empty);
+        return table;
     }
 
     private static void SyncList(ObservableCollection<string> target, IReadOnlyList<string> fresh)
@@ -1437,6 +1449,8 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
         {
             if (!SetProperty(ref _busy, value)) return;
             OnPropertyChanged(nameof(IsIdle));
+            OnPropertyChanged(nameof(IsModalBusy));
+            OnPropertyChanged(nameof(IsBackgroundBusy));
             GenerateCommand.Refresh(); ExportCommand.Refresh(); ValidateFileCommand.Refresh(); CancelCommand.Refresh();
             Countries?.DetectCommand.Refresh();
         }
@@ -1467,7 +1481,14 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
     /// </summary>
     public static bool BackgroundWork { get; set; } = true;
 
-    public async Task<T?> RunBusyAsync<T>(string title, Func<ProgressReporter, T> work, Action<T>? onDone = null) where T : class
+    private bool _busyModal = true;
+
+    /// <summary>Traitement en cours qui bloque l'écran (génération, export…) : fenêtre de progression.</summary>
+    public bool IsModalBusy => _busy && _busyModal;
+    /// <summary>Traitement en cours qui laisse l'écran utilisable (chargement d'une source) : progression dans la barre d'état.</summary>
+    public bool IsBackgroundBusy => _busy && !_busyModal;
+
+    public async Task<T?> RunBusyAsync<T>(string title, Func<ProgressReporter, T> work, Action<T>? onDone = null, bool modal = true) where T : class
     {
         // Un seul traitement à la fois : on attend la fin du précédent
         var previous = _queue;
@@ -1482,6 +1503,7 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
             BusyTitle = title;
             BusyStep = "";
             BusyPercent = 0;
+            _busyModal = modal;
             IsBusy = true;
             var progress = new Progress<WorkProgress>(p =>
             {
