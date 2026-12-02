@@ -1188,6 +1188,24 @@ public sealed class MappingViewModel : ObservableObject
         return new RowContext(l, l.DataRows[Math.Min(_previewIndex, l.DataRows.Count - 1)], _previewIndex + 1);
     }
 
+    /// <summary>Valeur de chaque colonne sur la ligne d'aperçu : affichée à côté du nom dans les listes de colonnes.</summary>
+    public IReadOnlyDictionary<string, string> ColumnSamples
+    {
+        get
+        {
+            var l = _source?.Loaded;
+            var ctx = PreviewContext();
+            var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (l is null || ctx.Row is not int row) return d;
+            foreach (var c in l.Columns)
+            {
+                var v = l.Value(row, c);
+                if (!string.IsNullOrEmpty(v)) d[c] = v.Length > 60 ? v[..60] + "…" : v;
+            }
+            return d;
+        }
+    }
+
     internal Generator? PreviewGenerator => _main.CreateGenerator();
 
     public void RefreshPreview()
@@ -1200,6 +1218,7 @@ public sealed class MappingViewModel : ObservableObject
         OnPropertyChanged(nameof(HasMissingRequired));
         OnPropertyChanged(nameof(PreviewJson));
         OnPropertyChanged(nameof(PreviewRowLabel));
+        OnPropertyChanged(nameof(ColumnSamples));
     }
 
     /// <summary>JSON de la ligne d'aperçu (références affichées telles quelles).</summary>
