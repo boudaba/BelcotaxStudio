@@ -473,8 +473,15 @@ Console.WriteLine("\n== Verrou 🔒 sur une ressource ==");
     vm.SelectedFormat = vm.FormatOptions.First(f => f.Title == "281.50"); vm.WhenIdle().Wait();
     vm.SelectedFormat = vm.FormatOptions.First(f => f.Title == "281.10"); vm.WhenIdle().Wait();
     Check(vm.AllLocked, "toujours verrouillé après changement de format (jusqu'au déverrouillage)");
+    var n0 = vm.Resources.Count; var order0 = vm.Resources.Select(r => r.Name).ToList(); var ro0 = vm.ResourceOrder;
+    Check(!vm.AddResourceCommand.CanExecute("person") && !vm.RemoveResourceCommand.CanExecute(vm.Resources[0]) && !vm.MoveResourceUpCommand.CanExecute(vm.Resources[1])
+          && !vm.OpenSharedPickerCommand.CanExecute(null), "tout verrouillé : boutons d'ajout, suppression, ▲▼ et bibliothèque désactivés");
+    vm.AddResourceCommand.Execute("person"); vm.MoveResource(vm.Resources[1], -1); vm.ResourceOrder = ResourceOrder.ByType;
+    vm.SelectedResource = vm.Resources[0]; vm.ShareResourceCommand.Execute(null);
+    Check(vm.Resources.Count == n0 && vm.Resources.Select(r => r.Name).SequenceEqual(order0) && vm.ResourceOrder == ro0 && !vm.Resources[0].IsShared,
+          "ajout, déplacement, ordre et partage refusés");
     vm.LockAllCommand.Execute(null);
-    Check(!vm.AllLocked && vm.Resources.All(r => !r.IsLocked), "Unlock all : tout est modifiable");
+    Check(!vm.AllLocked && vm.Resources.All(r => !r.IsLocked) && vm.AddResourceCommand.CanExecute("person"), "Unlock all : tout est modifiable");
 }
 
 Console.WriteLine("\n== Export sans les fiches en erreur ==");

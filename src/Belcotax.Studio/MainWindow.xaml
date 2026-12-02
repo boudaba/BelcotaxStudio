@@ -527,7 +527,7 @@
                             <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
                                 <TextBlock Text="Order in the generated file" Style="{StaticResource Label}" />
                                 <ComboBox ItemsSource="{Binding ResourceOrderOptions}" SelectedValuePath="Value" DisplayMemberPath="Label"
-                                          SelectedValue="{Binding ResourceOrder}" Margin="0,0,0,10"
+                                          SelectedValue="{Binding ResourceOrder}" Margin="0,0,0,10" IsEnabled="{Binding NotAllLocked}"
                                           ToolTip="Resources are always written before the fiches. Choose their order: as in this list (use ▲▼), by type, or in the order the fiches use them." />
                                 <TextBlock Text="Add a resource" Style="{StaticResource Label}" />
                                 <Button Style="{StaticResource MenuButton}" Command="{Binding AddResourceCommand}" CommandParameter="person" ToolTip="Beneficiaries — one per row of the source">

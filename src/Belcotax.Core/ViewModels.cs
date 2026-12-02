@@ -1424,10 +1424,12 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
         ResetFormatCommand = new RelayCommand(ResetFormat, () => _format != null);
         AddSourceCommand = new RelayCommand(AddSource);
         RemoveSourceCommand = new RelayCommand(RemoveSource, () => _selectedSource != null);
-        AddResourceCommand = new RelayCommand(p => AddResource(p as string), _ => _catalog != null);
-        RemoveResourceCommand = new RelayCommand(p => RemoveResource(p as MappingViewModel), p => p is MappingViewModel || _selectedResource != null);
-        ShareResourceCommand = new RelayCommand(ToggleShare, () => _selectedResource != null);
-        OpenSharedPickerCommand = new RelayCommand(() => IsSharedPickerOpen = true, () => _format != null);
+        // Tout verrouillé 🔒 : pas d'ajout, de suppression, de déplacement ni de partage de ressources
+        AddResourceCommand = new RelayCommand(p => AddResource(p as string), _ => _catalog != null && !AllLocked);
+        RemoveResourceCommand = new RelayCommand(p => RemoveResource(p as MappingViewModel),
+            p => (p as MappingViewModel ?? _selectedResource) is { IsLocked: false });
+        ShareResourceCommand = new RelayCommand(ToggleShare, () => _selectedResource is { IsLocked: false });
+        OpenSharedPickerCommand = new RelayCommand(() => IsSharedPickerOpen = true, () => _format != null && !AllLocked);
         AddSharedResourceCommand = new RelayCommand(p => AddShared(p as SharedResourceItem));
         DeleteSharedResourceCommand = new RelayCommand(p => DeleteShared(p as SharedResourceItem));
         GenerateCommand = AsyncCommand(() => GenerateAsync(), () => _format != null);
@@ -2191,6 +2193,7 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
 
     private void AddResource(string? kind)
     {
+        if (AllLocked) { Dialogs.Info("Everything is locked 🔒: click Unlock all to add a resource."); return; }
         if (_catalog is null || _format is null) return;
         var k = kind switch { "contact" => LineKind.Contact, "organisation" => LineKind.Organisation, _ => LineKind.Person };
         var target = _catalog.Resources.First(r => r.Kind == k);
@@ -2216,6 +2219,7 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
 
     /// <summary>Tout est verrouillé (ressources et fiches) : rien n'est modifiable jusqu'au déverrouillage.</summary>
     public bool AllLocked => Resources.Count + Fiches.Count > 0 && Resources.Concat(Fiches).All(m => m.IsLocked);
+    public bool NotAllLocked => !AllLocked;
     public string LockAllIcon => AllLocked ? "\uE72E" : "\uE785";
     public string LockAllLabel => AllLocked ? "Unlock all" : "Lock all";
 
@@ -2232,7 +2236,10 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
 
     internal void NotifyLocks()
     {
+        foreach (var c in new[] { AddResourceCommand, RemoveResourceCommand, ShareResourceCommand, OpenSharedPickerCommand, MoveResourceUpCommand, MoveResourceDownCommand })
+            c.Refresh();
         OnPropertyChanged(nameof(AllLocked));
+        OnPropertyChanged(nameof(NotAllLocked));
         OnPropertyChanged(nameof(LockAllIcon));
         OnPropertyChanged(nameof(LockAllLabel));
     }
@@ -2252,6 +2259,7 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
         get => _profile.ResourceOrder;
         set
         {
+            if (AllLocked) { OnPropertyChanged(); return; } // 🔒
             if (_profile.ResourceOrder == value) return;
             _profile.ResourceOrder = value;
             OnPropertyChanged();
@@ -2260,14 +2268,14 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
         }
     }
 
-    public RelayCommand MoveResourceUpCommand => _resUp ??= new RelayCommand(p => MoveResource(p as MappingViewModel ?? _selectedResource, -1));
-    public RelayCommand MoveResourceDownCommand => _resDown ??= new RelayCommand(p => MoveResource(p as MappingViewModel ?? _selectedResource, +1));
+    public RelayCommand MoveResourceUpCommand => _resUp ??= new RelayCommand(p => MoveResource(p as MappingViewModel ?? _selectedResource, -1), _ => !AllLocked);
+    public RelayCommand MoveResourceDownCommand => _resDown ??= new RelayCommand(p => MoveResource(p as MappingViewModel ?? _selectedResource, +1), _ => !AllLocked);
     private RelayCommand? _resUp, _resDown;
 
     /// <summary>Déplace une ressource dans la liste (et donc dans le fichier quand l'ordre suit la liste).</summary>
     public void MoveResource(MappingViewModel? vm, int delta)
     {
-        if (vm?.Model is not ResourceMapping rm) return;
+        if (vm?.Model is not ResourceMapping rm || AllLocked) return;
         var i = _profile.Resources.IndexOf(rm);
         var j = i + delta;
         if (i < 0 || j < 0 || j >= _profile.Resources.Count) return;
@@ -2378,6 +2386,7 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
     /// <summary>Partage la ressource sélectionnée, ou en fait une copie propre à ce type de fiche.</summary>
     private void ToggleShare()
     {
+        if (_selectedResource is { IsLocked: true }) { Dialogs.Info($"\"{_selectedResource.Name}\" is locked 🔒: unlock it first."); return; }
         if (_selectedResource?.Model is not ResourceMapping rm) return;
         if (!rm.Shared)
         {
@@ -2412,6 +2421,7 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
 
     private void AddShared(SharedResourceItem? item)
     {
+        if (AllLocked) { Dialogs.Info("Everything is locked 🔒: click Unlock all to add a resource."); return; }
         if (item is null || _format is null) return;
         IsSharedPickerOpen = false;
         if (Resources.FirstOrDefault(r => r.Model.Id == item.Id) is { } existing) { SelectedResource = existing; return; }
