@@ -3551,6 +3551,9 @@ public sealed class ColumnChoice : ObservableObject
 {
     public ColumnChoice(string name) => Name = name;
     public string Name { get; }
+    /// <summary>« C · Brut » → « C » ; « Brut ».</summary>
+    public string Letter => Name.Contains(LoadedSource.LabelSeparator) ? Name[..Name.IndexOf(LoadedSource.LabelSeparator, StringComparison.Ordinal)] : Name;
+    public string Header => Name.Contains(LoadedSource.LabelSeparator) ? LoadedSource.HeaderOf(Name) : "";
     private string _sample = "";
     public string Sample { get => _sample; set => SetProperty(ref _sample, value); }
     public override string ToString() => Name;

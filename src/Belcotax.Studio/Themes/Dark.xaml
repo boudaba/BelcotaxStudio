@@ -744,12 +744,14 @@
     <!-- Élément de liste déroulante tronqué : une longue valeur (en-tête de colonne) n'élargit plus le menu ; texte complet en infobulle -->
     <!-- Colonne (ColumnChoice) + sa valeur sur la ligne d'aperçu, en gris à droite -->
     <DataTemplate x:Key="ColumnItem">
-        <DockPanel MaxWidth="420" ToolTip="{Binding Name}">
-            <TextBlock DockPanel.Dock="Right" Text="{Binding Sample}" Foreground="{StaticResource TextDimBrush}" FontSize="11.5" Margin="10,0,0,0" MaxWidth="160"
-                       TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
-            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
-        </DockPanel>
+        <StackPanel Orientation="Horizontal" MaxWidth="420" ToolTip="{Binding Name}">
+            <TextBlock Text="{Binding Letter}" FontWeight="SemiBold" MinWidth="22" />
+            <TextBlock Text="{Binding Sample}" Margin="6,0,0,0" MaxWidth="170" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+            <TextBlock Text="{Binding Header}" Foreground="{StaticResource TextDimBrush}" FontSize="11.5" Margin="10,0,0,0" MaxWidth="200"
+                       TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" VerticalAlignment="Center" />
+        </StackPanel>
     </DataTemplate>
+
     <DataTemplate x:Key="TrimmedItem">
         <TextBlock Text="{Binding}" MaxWidth="360" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" ToolTip="{Binding}" />
     </DataTemplate>
