@@ -360,6 +360,8 @@ public static class ValueConverter
             case "integer":
             {
                 var percent = v.Contains('%');
+                // Zone numérique 0/1 (minimum 0, maximum 1) : oui/non, Y/N acceptés
+                if (f.Minimum == 0 && f.Maximum == 1 && ParseNumber(v) is null && YesNo(v) is bool yn) return (JsonValue.Create(yn ? 1 : 0), null);
                 if (ParseNumber(v) is not decimal d) return (null, $"\"{raw}\" is not a number");
                 if (percent && f.Unit == "percent") d /= 100m;
                 if (f.MultipleOf is double m && m > 0)
@@ -441,6 +443,14 @@ public static class ValueConverter
             return new DateTime(1899, 12, 30).AddDays(Math.Floor(serial)).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         return null;
     }
+
+    /// <summary>Oui/non dans les langues courantes et en abrégé (Y/N, O/J, X).</summary>
+    public static bool? YesNo(string v) => Normalize(v) switch
+    {
+        "1" or "oui" or "o" or "ja" or "j" or "yes" or "y" or "x" or "vrai" or "true" => true,
+        "0" or "non" or "nee" or "n" or "no" or "faux" or "false" => false,
+        _ => null
+    };
 
     private static string? MatchChoice(string v, IReadOnlyList<Choice> choices)
     {

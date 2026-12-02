@@ -821,6 +821,9 @@ Console.WriteLine("\n== Codes pays ==");
     var yn = vm.Catalog!.Fiches.SelectMany(fi => fi.Fields).First(f => f.Choices.Count == 2 && f.Choices.Any(c => c.Value == "0") && f.Choices.Any(c => c.Value == "1"));
     Check(ValueConverter.Convert("Y", yn).Node?.ToString() == "1" && ValueConverter.Convert("n", yn).Node?.ToString() == "0" && ValueConverter.Convert("N", yn).Node?.ToString() == "0",
           $"zone {yn.Path} (0/1) : Y → 1, N → 0");
+    var yn2 = vm.Catalog!.Fiches.SelectMany(fi => fi.Fields).FirstOrDefault(f => f.Type is "integer" or "number" && f.Minimum == 0 && f.Maximum == 1);
+    Check(yn2 is null || (ValueConverter.Convert("Y", yn2).Node?.ToString() == "1" && ValueConverter.Convert("N", yn2).Node?.ToString() == "0"),
+          $"zone numérique 0/1 {yn2?.Path} : Y → 1, N → 0");
     var (okNode, _) = ValueConverter.Convert("Pays-Bas", addrL);
     var (_, unkErr) = ValueConverter.Convert("Atlantide", addrL);
     Check(okNode?.ToString() == "129" && unkErr!.Contains("Country codes"), $"conversion a.l : Pays-Bas → {okNode} ; Atlantide → {unkErr}");
