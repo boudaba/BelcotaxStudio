@@ -839,6 +839,8 @@ public sealed class MappingViewModel : ObservableObject
         ShowJsonCommand = new RelayCommand(() => OnPropertyChanged(nameof(PreviewJson)));
         _target = main.Catalog?.Find(model.S);
         _source = main.Sources.FirstOrDefault(s => s.Definition.Id == model.SourceId);
+        // Sans source (ou source d'une autre configuration, ex. ressource reprise de la bibliothèque) : la première source chargée
+        if (_source is null && main.Sources.FirstOrDefault() is { } first) { _source = first; model.SourceId = first.Definition.Id; }
         if (_source != null) _source.Reloaded += OnSourceReloaded;
         RebuildFields();
         RefreshColumns();
@@ -985,6 +987,19 @@ public sealed class MappingViewModel : ObservableObject
             RefreshColumns();
             AutoMapCommand.Refresh();
         }
+    }
+
+    /// <summary>Branche une source sur un élément qui n'en a pas (même verrouillé : ce n'est pas une modification du mapping).</summary>
+    internal void AttachSource(SourceViewModel vm)
+    {
+        if (_source != null) return;
+        _source = vm;
+        Model.SourceId = vm.Definition.Id;
+        _source.Reloaded += OnSourceReloaded;
+        _previewIndex = 0;
+        OnPropertyChanged(nameof(Source));
+        RefreshColumns();
+        AutoMapCommand.Refresh();
     }
 
     public IReadOnlyList<Option<ResourceScope>> ScopeOptions { get; } = new[]
@@ -2237,7 +2252,7 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
         SelectedSource = vm;
 
         // Première source : on la branche sur les ressources « par ligne » et la fiche
-        foreach (var m in Resources.Concat(Fiches).Where(m => m.Source is null)) m.Source = vm;
+        foreach (var m in Resources.Concat(Fiches).Where(m => m.Source is null)) m.AttachSource(vm);
         MarkDirty();
         _lastCommand = ReportAdded(vm);
     }
