@@ -199,7 +199,7 @@ Console.WriteLine("\n== Anonymisation ==");
     foreach (var secret in new[] { "Martin", "Dubois", "Marie", "8507300", "Roi Albert", "Rue Haute" })
         Check(realText.Contains(secret) && !anonText.Contains(secret), $"« {secret} » absent du fichier anonymisé");
     var p0 = ap[0].Json;
-    Check(p0["ln"]![0]!.ToString().StartsWith("ANON-") && p0["a"]!["s"]!.ToString() == "Anonymized street" && p0["a"]!["b"] is null
+    Check(System.Text.RegularExpressions.Regex.IsMatch(p0["ln"]![0]!.ToString(), "^[A-Z][a-z]{3,6}$") && p0["ln"]![0]!.ToString() != rp[0].Json["ln"]![0]!.ToString() && p0["a"]!["s"]!.ToString() == "Anonymized street" && p0["a"]!["b"] is null
           && p0["a"]!["p"]!.ToString() == rp[0].Json["a"]!["p"]!.ToString(), $"personne : {ap[0].Compact}");
     var ssin = p0["i"]?["ssin"]?.ToString() ?? "";
     var ssinOk = ssin.Length == 11 && 97 - long.Parse(ssin[..9]) % 97 == long.Parse(ssin[9..]);
@@ -225,7 +225,7 @@ Console.WriteLine("\n== Anonymisation ==");
           $"organisation anonymisée aussi ({OrgName(ro)} → {OrgName(ao)}), fiche toujours liée");
     var pv = vm.Resources.First(r => r.Kind == LineKind.Person);
     vm.SelectedResource = pv;
-    Check(pv.PreviewJson.Contains("ANON-") && !pv.PreviewJson.Contains("Martin") && F(pv, "ln").Preview.Contains("ANON-"), "aperçu du mapping anonymisé aussi");
+    Check(!pv.PreviewJson.Contains("Martin") && !F(pv, "ln").Preview.Contains("Martin") && F(pv, "ln").Preview.Contains(p0["ln"]![0]!.ToString()), "aperçu du mapping anonymisé aussi (nom fictif en lettres seules)");
     Check(ap[0].Compact.Contains(F(pv, "ln").Preview.Trim('[', ']')), "mêmes valeurs fictives dans l'aperçu du mapping et dans le fichier");
     vm.Anonymize = false;
     Check(vm.GenerateAsync().Result!.ToJsonl() == real.ToJsonl(), "décoché : données réelles");

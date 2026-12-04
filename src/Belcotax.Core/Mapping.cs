@@ -1935,7 +1935,7 @@ public sealed class Anonymizer
                 return value is JsonValue jv && jv.TryGetValue<string>(out _) ? JsonValue.Create(n.ToString(CultureInfo.InvariantCulture)) : JsonValue.Create(n);
             }
             case AnonAction.RandomText:
-                return Shape(value, Pattern(rule.Value is { Length: > 0 } pat ? pat : "ANON-####", scope, original));
+                return Shape(value, Pattern(rule.Value is { Length: > 0 } pat ? pat : "Anon@@@@", scope, original)); // lettres seules par défaut : utilisable pour un nom
             default: return value;
         }
     }
@@ -1983,11 +1983,11 @@ public sealed class Anonymizer
     {
         if (path == "k")
             return Text(value, v => (kind switch { LineKind.Person => "P-", LineKind.Contact => "C-", LineKind.Organisation => "O-", _ => "F-" }) + Code(path, v, 8));
-        if (path.StartsWith("n.")) return Text(value, v => "Company " + Code(path, v, 4)); // nom d'organisation (n.fr, n.nl…)
+        if (path.StartsWith("n.")) return Text(value, v => "Company " + FakeName(path, v)); // nom d'organisation (n.fr, n.nl…)
         switch (path)
         {
             case "fn": return Each(value, v => FirstNames[Number(path, v) % FirstNames.Length]);
-            case "ln": return Each(value, v => "ANON-" + Code(path, v, 4));
+            case "ln": return Each(value, v => FakeName(path, v)); // lettres seules, comme un vrai nom
         }
         return path switch
         {
@@ -2085,6 +2085,19 @@ public sealed class Anonymizer
         const string alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // sans 0/O ni 1/I
         var bytes = Hash(scope, value);
         return new string(Enumerable.Range(0, length).Select(i => alphabet[bytes[i] % alphabet.Length]).ToArray());
+    }
+
+    /// <summary>Nom fictif prononçable, lettres seules (ex. « Lomaret ») : pas de chiffre, de tiret ni de caractère spécial.</summary>
+    private string FakeName(string scope, string value)
+    {
+        const string cons = "BCDFGHKLMNPRSTVZ", vow = "AEIOU";
+        var b = Hash("name:" + scope, value);
+        var n = 2 + b[0] % 2; // 2 ou 3 syllabes
+        var sb = new StringBuilder();
+        for (var i = 0; i < n; i++) { sb.Append(cons[b[1 + 2 * i] % cons.Length]); sb.Append(vow[b[2 + 2 * i] % vow.Length]); }
+        if (b[9] % 2 == 0) sb.Append(cons[b[10] % cons.Length]);
+        var t = sb.ToString().ToLowerInvariant();
+        return char.ToUpperInvariant(t[0]) + t[1..];
     }
 
     private string Digits(string scope, string value, int length) =>
