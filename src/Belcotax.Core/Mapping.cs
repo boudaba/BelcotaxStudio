@@ -1924,14 +1924,7 @@ public sealed class Anonymizer
             case AnonAction.RandomNear:
             {
                 // Date (AAAA-MM-JJ) : décalée de ±Spread jours (30 par défaut), même année si possible
-                if (DateTime.TryParseExact(original, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
-                {
-                    var days = (int)Math.Max(1, Math.Abs(rule.Spread ?? 30m));
-                    var shift = (int)(Number($"date:{scope}", original) % (2 * days + 1)) - days;
-                    var nd = date.AddDays(shift == 0 ? 1 : shift);
-                    if (nd.Year != date.Year) nd = date.AddDays(-(shift == 0 ? 1 : shift));
-                    return JsonValue.Create(nd.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
-                }
+                if (NearDate(scope, original, (int)Math.Max(1, Math.Abs(rule.Spread ?? 30m))) is string nd) return JsonValue.Create(nd);
                 if (ValueConverter.ParseNumber(original) is not decimal o) return value; // pas un nombre : inchangé
                 var dec = Math.Clamp(rule.Decimals, 0, 6);
                 var spread = Math.Abs(rule.Spread ?? 10m) / 100m;
@@ -2004,7 +1997,7 @@ public sealed class Anonymizer
             "i.ssin" => Text(value, FakeSsin),
             "i.cbein" => Text(value, FakeCbe),
             "i.tin" => Text(value, v => "ANON" + Code(path, v, 8)),
-            "bd" => Text(value, v => (v.Length >= 4 && int.TryParse(v[..4], out var y) ? y : 1980) + "-01-01"), // l'année seule
+            "bd" => Text(value, v => NearDate(path, v, 60) ?? v), // date proche (± 60 jours, même année) : l'âge reste réaliste
             "bp" => JsonValue.Create("Anonymized"),
             "a.s" => JsonValue.Create("Anonymized street"),
             "a.n" => JsonValue.Create("1"),
@@ -2057,6 +2050,17 @@ public sealed class Anonymizer
         if (original.Length != validFake.Length || !original.All(char.IsAsciiDigit)) return new string('0', Math.Max(1, original.Length));
         var check = (int.Parse(validFake[^2..]) + 1) % 100;
         return validFake[..^2] + check.ToString("00");
+    }
+
+    /// <summary>Date AAAA-MM-JJ décalée de ±1…<paramref name="days"/> jours, dans la même année, stable pour une même valeur d'origine.</summary>
+    private string? NearDate(string scope, string original, int days)
+    {
+        if (!DateTime.TryParseExact(original.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)) return null;
+        var shift = (int)(Number($"date:{scope}", original) % (2 * days + 1)) - days;
+        if (shift == 0) shift = 1;
+        var nd = date.AddDays(shift);
+        if (nd.Year != date.Year) nd = date.AddDays(-shift);
+        return nd.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
     }
 
     private static JsonNode? Text(JsonNode value, Func<string, string> f) =>

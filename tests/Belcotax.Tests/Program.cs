@@ -305,6 +305,11 @@ Console.WriteLine("\n== Règles d'anonymisation ==");
         var dd = DateTime.Parse(dOut);
         Check(dd != d0 && Math.Abs((dd - d0).TotalDays) <= 15 && dd.Year == 2026 && anonDate.Field(LineKind.Fiche, "2055", JsonValue.Create("2026-06-15"))!.ToString() == dOut,
               $"Random near sur une date : 2026-06-15 → {dOut} (±15 jours, stable)");
+        var anonBd = new Anonymizer();
+        var bdOut = anonBd.Field(LineKind.Person, "bd", JsonValue.Create("1985-07-30"))?.ToString() ?? "";
+        var bdd = DateTime.Parse(bdOut);
+        Check(bdOut != "1985-07-30" && bdd.Year == 1985 && Math.Abs((bdd - DateTime.Parse("1985-07-30")).TotalDays) <= 60,
+              $"date de naissance (règles par défaut) : 1985-07-30 → {bdOut} (proche, même année)");
     }
     Check(per.Key!.StartsWith("P-") && fi.Json["b"]!.ToString() == g.Lines.First(l => l.Kind == LineKind.Person).Key, "clés et références toujours cohérentes");
     var again = new MainViewModel(dlg);
