@@ -2860,7 +2860,7 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
         new Option<AnonAction>(AnonAction.Fake, "Fake (valid)"),
         new Option<AnonAction>(AnonAction.Fixed, "Fixed value"),
         new Option<AnonAction>(AnonAction.RandomNumber, "Random number"),
-        new Option<AnonAction>(AnonAction.RandomNear, "Random near value (± %)"),
+        new Option<AnonAction>(AnonAction.RandomNear, "Random near value (± % or ± days)"),
         new Option<AnonAction>(AnonAction.RandomText, "Random text (pattern)"),
         new Option<AnonAction>(AnonAction.Remove, "Remove"),
         new Option<AnonAction>(AnonAction.SameAs, "Same as rule… (ID in Value)")
