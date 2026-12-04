@@ -881,6 +881,7 @@ public sealed class Generator
             case MappingMode.Template:
                 v = ApplyTemplate(fm.Value ?? "", ctx, out error);
                 if (error != null) return null;
+                if (v.Length == 0) v = null; // modèle sans aucune valeur : zone absente
                 break;
             default:
                 return null;
@@ -988,9 +989,21 @@ public sealed class Generator
     private string ApplyTemplate(string template, RowContext ctx, out string? error)
     {
         string? err = null;
+        int fields = 0, filled = 0; // colonnes/cellules du modèle, et celles qui ont une valeur
         var result = Regex.Replace(template, @"\{([^{}]+)\}", m =>
         {
             var name = m.Groups[1].Value.Trim();
+            var v = Resolve(name);
+            if (!name.StartsWith('#')) { fields++; if (!string.IsNullOrWhiteSpace(v)) filled++; }
+            return v;
+        });
+        error = err;
+        // Toutes les colonnes du modèle sont vides (« BE{H} » sans numéro) : pas de valeur, plutôt qu'un « BE » seul
+        if (fields > 0 && filled == 0) return "";
+        return result.Trim();
+
+        string Resolve(string name)
+        {
             switch (name.ToLowerInvariant())
             {
                 case "#ligne": case "#row": return ctx.Row is int r ? LoadedSource.DisplayRow(r).ToString() : "";
@@ -1002,9 +1015,7 @@ public sealed class Generator
             if (name.EndsWith('*')) { var cell = ReadCell(name, ctx, out var cellErr); err ??= cellErr; return cell ?? ""; }
             if (!ctx.Source.HasColumn(name)) { err ??= $"column \"{name}\" not found"; return ""; }
             return ctx.Source.Value(ctx.Row.Value, name) ?? "";
-        });
-        error = err;
-        return result.Trim();
+        }
     }
 
     /// <summary>

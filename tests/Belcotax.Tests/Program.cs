@@ -834,6 +834,13 @@ Console.WriteLine("\n== Colonnes par lettre, première / dernière ligne ==");
     var ctx = new RowContext(src2, src2.DataRows[0], 1);
     var probe = new Generator(p, cat, new Dictionary<Guid, LoadedSource> { [def2.Id] = src2 });
     var other = probe.EvaluateRaw(new FieldMapping { Mode = MappingMode.Cell, Value = "Paramètres!B*" }, ctx, out var e1);
+    {
+        var emptyCol = src2.Columns.FirstOrDefault(c => string.IsNullOrWhiteSpace(src2.Value(src2.DataRows[0], c)));
+        var fullCol = src2.Columns.First(c => !string.IsNullOrWhiteSpace(src2.Value(src2.DataRows[0], c)));
+        var t1 = emptyCol is null ? null : probe.EvaluateRaw(new FieldMapping { Mode = MappingMode.Template, Value = "BE{" + emptyCol + "}" }, ctx, out _);
+        var t2 = probe.EvaluateRaw(new FieldMapping { Mode = MappingMode.Template, Value = "BE{" + fullCol + "}" }, ctx, out _);
+        Check(emptyCol is not null && t1 is null && t2 == "BE" + src2.Value(src2.DataRows[0], fullCol), $"modèle BE{{…}} : colonne vide → rien (pas « BE ») ; remplie → {t2}");
+    }
     Check(other == "paie@exemple-srl.be" && e1 is null, "Paramètres!B* sur la ligne 4 → Paramètres!B4 = " + other);
 }
 
