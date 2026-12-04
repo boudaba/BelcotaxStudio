@@ -65,9 +65,9 @@ var deb = vm.Resources[1];
 var n = F(deb, "n.fr"); n.Mode = MappingMode.Constant; n.Value = "Exemple SRL";
 var cb = F(deb, "i.cbein"); cb.Mode = MappingMode.Constant; cb.Value = "0403.123.486";
 Console.WriteLine($"Débiteur cbein aperçu = {cb.Preview} ; summary = {deb.Summary}");
-// Colonne sur ressource fixe → erreur d'aperçu attendue
+// Colonne sur ressource fixe → valeur de la 1re ligne de données
 var bad = F(deb, "a.c"); bad.Mode = MappingMode.Column; bad.Column = "Localité";
-Check(bad.HasPreviewError, $"erreur colonne sur ressource fixe : {bad.Preview}");
+Check(!bad.HasPreviewError && bad.Preview.Contains("Schaerbeek"), $"colonne sur ressource fixe : valeur de la 1re ligne ({bad.Preview})");
 bad.Mode = MappingMode.None;
 // Bénéficiaires : suggestion auto
 var pers = vm.Resources[2]; vm.SelectedResource = pers;
@@ -223,6 +223,18 @@ Console.WriteLine("\n== Anonymisation ==");
     string OrgName(GeneratedLine l) => (l.Json["n"] as JsonObject)?.Select(kv => kv.Value?.ToString()).FirstOrDefault() ?? "";
     Check(OrgName(ao).StartsWith("Company ") && OrgName(ao) != OrgName(ro) && ao.Key!.StartsWith("O-") && anon.Lines.First(l => l.Kind == LineKind.Fiche).Json["d"]!.ToString() == ao.Key,
           $"organisation anonymisée aussi ({OrgName(ro)} → {OrgName(ao)}), fiche toujours liée");
+    {
+        var orgR = vm.Resources.FirstOrDefault(r => r.Kind == LineKind.Organisation && r.Scope == ResourceScope.Fixed && r.Source != null);
+        if (orgR != null)
+        {
+            var cf = orgR.VisibleFields.First(f => f.Path == "a.c");
+            var oldMode = cf.Mode; var oldVal = cf.Value; var oldCol = cf.Column;
+            cf.Mode = MappingMode.Column; cf.Column = orgR.Columns.Last();
+            var expected = orgR.ColumnChoices.Last().Sample;
+            Check(expected.Length > 0 && orgR.PreviewJson.Contains(expected), $"ressource fixe : colonne → valeur de la 1re ligne dans l'aperçu ({expected})");
+            cf.Mode = oldMode; if (oldCol != null) cf.Column = oldCol; cf.Value = oldVal;
+        }
+    }
     var pv = vm.Resources.First(r => r.Kind == LineKind.Person);
     vm.SelectedResource = pv;
     Check(!pv.PreviewJson.Contains("Martin") && !F(pv, "ln").Preview.Contains("Martin") && F(pv, "ln").Preview.Contains(p0["ln"]![0]!.ToString()), "aperçu du mapping anonymisé aussi (nom fictif en lettres seules)");
@@ -811,7 +823,8 @@ Console.WriteLine("\n== Colonnes par lettre, première / dernière ligne ==");
     p.Resources[1].Field("n.fr").Mode = MappingMode.Cell; p.Resources[1].Field("n.fr").Value = "B*";
     var gen2 = new Generator(p, cat, new Dictionary<Guid, LoadedSource> { [def2.Id] = src2 }).Generate();
     var debtorLine = gen2.Lines.First(l => l.Kind == LineKind.Organisation);
-    Check(debtorLine.Errors.Any(e => e.Contains("follows the current row")), "B* sur une ressource fixe : " + debtorLine.Errors.First());
+    Check(!debtorLine.Errors.Any(e => e.Contains("row")) && debtorLine.Json["n"]?["fr"]?.ToString() == src2.Value(src2.DataRows[0], "B"),
+          "B* sur une ressource fixe : 1re ligne de données → " + debtorLine.Json["n"]?["fr"]);
     // C* vers une autre feuille, même numéro de ligne
     var ctx = new RowContext(src2, src2.DataRows[0], 1);
     var probe = new Generator(p, cat, new Dictionary<Guid, LoadedSource> { [def2.Id] = src2 });

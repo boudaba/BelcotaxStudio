@@ -1224,7 +1224,8 @@ public sealed class MappingViewModel : ObservableObject
     internal RowContext PreviewContext()
     {
         var l = _source?.Loaded;
-        if (IsResource && Scope == ResourceScope.Fixed) return new RowContext(l, null, 1);
+        // Ressource fixe : une colonne prend la valeur de la 1re ligne de données (comme à l'export)
+        if (IsResource && Scope == ResourceScope.Fixed) return new RowContext(l, l is { DataRows.Count: > 0 } ? l.DataRows[0] : null, 1);
         if (l is null || l.DataRows.Count == 0) return new RowContext(l, null, 1);
         return new RowContext(l, l.DataRows[Math.Min(_previewIndex, l.DataRows.Count - 1)], _previewIndex + 1);
     }
@@ -3089,7 +3090,7 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
         var keyField = rm is null ? null : _catalog?.Find(rm.S)?.Fields.FirstOrDefault(f => f.IsKey);
         if (rm is null || gen is null || keyField is null || !rm.Fields.TryGetValue("k", out var km)) return null;
         var ctx = rm.Scope == ResourceScope.Fixed
-            ? new RowContext(Sources.FirstOrDefault(s => s.Definition.Id == rm.SourceId)?.Loaded, null, 1)
+            ? (Sources.FirstOrDefault(s => s.Definition.Id == rm.SourceId)?.Loaded is { } fl ? new RowContext(fl, fl.DataRows.Count > 0 ? fl.DataRows[0] : null, 1) : new RowContext(null, null, 1))
             : ficheCtx;
         return gen.Evaluate(km, keyField, ctx, _catalog?.Find(rm.S)?.Kind, rm.Id).Node;
     }

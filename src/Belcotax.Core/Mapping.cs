@@ -863,7 +863,7 @@ public sealed class Generator
         {
             case MappingMode.Column:
                 if (ctx.Source is null) { error = "no source selected"; return null; }
-                if (ctx.Row is null) { error = "a \"fixed\" resource has no row: use a cell or a fixed value"; return null; }
+                if (ctx.Row is null) { error = "no source row (the source is empty or not chosen)"; return null; }
                 if (string.IsNullOrEmpty(fm.Column)) { error = "no column selected"; return null; }
                 if (!ctx.Source.HasColumn(fm.Column)) { error = $"column \"{fm.Column}\" not found in the source"; return null; }
                 v = ctx.Source.Value(ctx.Row.Value, fm.Column);
@@ -1076,7 +1076,9 @@ public sealed class Generator
                     {
                         if (!fixedLines.TryGetValue(id, out var fl))
                         {
-                            var rctx = new RowContext(rm.SourceId is Guid rs && _sources.TryGetValue(rs, out var src) ? src : null, null, 1);
+                            // Ressource fixe : une colonne de la source prend la valeur de la 1re ligne de données
+                            var fsrc = rm.SourceId is Guid rs && _sources.TryGetValue(rs, out var src) ? src : null;
+                            var rctx = new RowContext(fsrc, fsrc is { DataRows.Count: > 0 } ? fsrc.DataRows[0] : null, 1);
                             fl = BuildLine(rm, rctx, null);
                             fixedLines[id] = fl;
                             resourceLines.Add(fl);
