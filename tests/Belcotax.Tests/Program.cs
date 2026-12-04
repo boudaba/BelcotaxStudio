@@ -232,6 +232,11 @@ Console.WriteLine("\n== Anonymisation ==");
             cf.Mode = MappingMode.Column; cf.Column = orgR.Columns.Last();
             var expected = orgR.ColumnChoices.Last().Sample;
             Check(expected.Length > 0 && orgR.PreviewJson.Contains(expected), $"ressource fixe : colonne → valeur de la 1re ligne dans l'aperçu ({expected})");
+            orgR.Scope = ResourceScope.PerRow;
+            cf.Column = orgR.Columns[0]; var j1 = orgR.PreviewJson; var e1s = orgR.ColumnChoices[0].Sample;
+            cf.Column = orgR.Columns[1]; var j2 = orgR.PreviewJson; var e2s = orgR.ColumnChoices[1].Sample;
+            Check(j1 != j2 && j1.Contains(e1s) && j2.Contains(e2s), $"ressource par ligne : changer de colonne met l'aperçu à jour ({e1s} → {e2s})");
+            orgR.Scope = ResourceScope.Fixed;
             cf.Mode = oldMode; if (oldCol != null) cf.Column = oldCol; cf.Value = oldVal;
         }
     }
@@ -866,6 +871,12 @@ Console.WriteLine("\n== Codes pays ==");
     var yn2 = vm.Catalog!.Fiches.SelectMany(fi => fi.Fields).FirstOrDefault(f => f.Type is "integer" or "number" && f.Minimum == 0 && f.Maximum == 1);
     Check(yn2 is null || (ValueConverter.Convert("Y", yn2).Node?.ToString() == "1" && ValueConverter.Convert("N", yn2).Node?.ToString() == "0"),
           $"zone numérique 0/1 {yn2?.Path} : Y → 1, N → 0");
+    {
+        var cbeF = vm.Catalog!.Find("urn:r:d:o:1")?.Fields.FirstOrDefault(f => f.Code == "cbein") ?? vm.Catalog!.Fiches.SelectMany(fi => fi.Fields).First(f => f.Code == "cbein");
+        var forms = new[] { "BE0403123486", "BE 0403.123.486", "be403123486", "0403.123.486", "403123486" };
+        var outs = forms.Select(x => ValueConverter.Convert(x, cbeF)).ToList();
+        Check(outs.All(o => o.Error is null && o.Node?.ToString() == "0403123486"), "BCE / TVA : " + string.Join(", ", forms.Zip(outs, (x, o) => $"{x} → {o.Node?.ToString() ?? o.Error}")));
+    }
     var (okNode, _) = ValueConverter.Convert("Pays-Bas", addrL);
     var (_, unkErr) = ValueConverter.Convert("Atlantide", addrL);
     Check(okNode?.ToString() == "129" && unkErr!.Contains("Country codes"), $"conversion a.l : Pays-Bas → {okNode} ; Atlantide → {unkErr}");

@@ -395,8 +395,9 @@ public static class ValueConverter
         if (f.Mask != null || f.Code is "ssin" or "cbein")
         {
             v = new string(v.Where(char.IsLetterOrDigit).ToArray());
-            if (f.Code == "cbein" && v.Length == 9 && v.All(char.IsDigit)) v = "0" + v;
+            // BCE : « BE » retiré d'abord (forme TVA), puis 0 ajouté devant un ancien numéro à 9 chiffres
             if (f.Code == "cbein" && v.StartsWith("BE", StringComparison.OrdinalIgnoreCase)) v = v[2..];
+            if (f.Code == "cbein" && v.Length == 9 && v.All(char.IsDigit)) v = "0" + v;
         }
         // Téléphones attendus au format international +32…
         else if (f.Pattern?.StartsWith("^\\+[0-9]") == true)
