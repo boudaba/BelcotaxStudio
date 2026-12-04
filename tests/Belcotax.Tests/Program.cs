@@ -271,6 +271,16 @@ Console.WriteLine("\n== Règles d'anonymisation ==");
     var all = vm.RuleGroups[0];
     Check(all.Title.StartsWith("⚙ General rules") && all.Rules.Count == AnonymizationRules.Defaults().Count && vm.RuleGroups.Skip(1).All(g => g.Rules.Count == 0),
           $"onglets : {string.Join(" | ", vm.RuleGroups.Select(g => g.Header))}");
+    {
+        var pr = all.Rules.First(r => r.Target == "person");
+        var pz = pr.ZoneOptions.Select(o => o.Value).ToList();
+        var fr = all.Rules.First(r => r.Target == "fiche");
+        Check(pz.Contains("i.ssin") && !pz.Any(z => z.Length > 0 && char.IsDigit(z[0])) && fr.ZoneOptions.Any(o => o.Value == "2060") && !fr.ZoneOptions.Any(o => o.Value == "i.ssin"),
+              $"règles générales : zones selon le type de ligne (person : {pz.Count} zones sans codes de fiche ; fiche : {fr.ZoneOptions.Count})");
+        all.AddCommand.Execute(null); var nr = all.Rules[0]; nr.Target = "contact";
+        Check(nr.ZoneOptions.Any(o => o.Value == "e") && !nr.ZoneOptions.Any(o => o.Value == "2060"), "nouvelle règle : la liste suit le type de ligne choisi");
+        all.Rules.RemoveAt(0);
+    }
     // Garder le vrai nom du débiteur, montants aléatoires, rue fixe
     all.Rules.Insert(0, new AnonRule { Target = "organisation", Zone = "n.*", Action = AnonAction.Keep });
     all.Rules.Insert(0, new AnonRule { Target = "fiche", Zone = "20*; 21*", Action = AnonAction.RandomNumber, Min = 100, Max = 200, Decimals = 2 });

@@ -1138,7 +1138,7 @@
                                             <DataGridTemplateColumn Header="Zone(s)" Width="230" MinWidth="56">
                                                 <DataGridTemplateColumn.CellTemplate>
                                                     <DataTemplate><ComboBox IsEditable="True" Text="{Binding Zone, UpdateSourceTrigger=PropertyChanged}"
-                                                                  ItemsSource="{Binding DataContext.ZoneOptions, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                                                                  ItemsSource="{Binding ZoneOptions}"
                                                                   DisplayMemberPath="Label" TextSearch.TextPath="Value" IsTextSearchEnabled="True" MaxDropDownHeight="420"
                                                                   FontFamily="{StaticResource MonoFont}" FontSize="12"
                                                                   ToolTip="Choose a zone in the list, or type: several zones separated by ; and * as wildcard (n.*, a.*, 20*)" /></DataTemplate>

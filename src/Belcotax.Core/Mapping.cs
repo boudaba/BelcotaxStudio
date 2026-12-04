@@ -2142,7 +2142,22 @@ public sealed class AnonRule : ObservableObject
     [System.Text.Json.Serialization.JsonIgnore]
     public string Group => ResourceId is null ? "All resources" : $"Resource: {ResourceName ?? "?"}";
     /// <summary>person, contact, organisation, fiche ou any.</summary>
-    public string Target { get; set; } = "any";
+    public string Target
+    {
+        get => _target;
+        set { if (SetProperty(ref _target, value)) OnPropertyChanged(nameof(ZoneOptions)); }
+    }
+    private string _target = "any";
+    /// <summary>Zones proposées selon le type de ligne (fenêtre des règles) : fournies par l'écran, pas enregistrées.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Func<string, IReadOnlyList<Option<string>>>? ZoneLookup
+    {
+        get => _zoneLookup;
+        set { _zoneLookup = value; OnPropertyChanged(nameof(ZoneOptions)); }
+    }
+    private Func<string, IReadOnlyList<Option<string>>>? _zoneLookup;
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<Option<string>> ZoneOptions => _zoneLookup?.Invoke(Target) ?? Array.Empty<Option<string>>();
     public string Zone { get; set; } = "*";
     public AnonAction Action { get; set; } = AnonAction.Fake;
     /// <summary>Valeur fixe (Fixed) ou motif (RandomText).</summary>

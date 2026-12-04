@@ -2933,6 +2933,19 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
         foreach (var g in RuleGroups)
             g.ZoneOptions = g.ResourceId is Guid id && bySchema.TryGetValue(id, out var s) ? ZonesOf(s)
                 : bySchema.Values.Distinct().SelectMany(ZonesOf).GroupBy(o => o.Value).Select(x => x.First()).OrderBy(o => o.Value).ToList();
+        // Règles générales : zones filtrées selon le type de ligne choisi (person → zones des personnes, fiche → codes de la fiche…)
+        string KindOfSchema(string sch) => _catalog?.Find(sch)?.Kind switch
+        {
+            LineKind.Person => "person", LineKind.Contact => "contact", LineKind.Organisation => "organisation", LineKind.Fiche => "fiche", _ => "any"
+        };
+        var byKind = bySchema.Values.Distinct().GroupBy(KindOfSchema)
+            .ToDictionary(k => k.Key, k => (IReadOnlyList<Option<string>>)k.SelectMany(ZonesOf).GroupBy(o => o.Value).Select(x => x.First()).OrderBy(o => o.Value).ToList());
+        foreach (var g in RuleGroups.Where(g => g.ResourceId is null))
+        {
+            var all = g.ZoneOptions;
+            g.ZoneLookup = t => t is null or "any" ? all : byKind.TryGetValue(t, out var z) ? z : Array.Empty<Option<string>>();
+        }
+        foreach (var g in RuleGroups) foreach (var r in g.Rules) r.ZoneLookup = g.ZoneLookup;
         foreach (var g in RuleGroups) g.NextId = NextRuleId;
         SelectedRuleGroup = RuleGroups.FirstOrDefault();
     }
@@ -3204,6 +3217,8 @@ public sealed class RuleGroupViewModel : ObservableObject
 
     /// <summary>Zones proposées dans la liste « Zone(s) » : code + libellé (la saisie libre reste possible : n.*, a.s; a.n…).</summary>
     public IReadOnlyList<Option<string>> ZoneOptions { get; set; } = Array.Empty<Option<string>>();
+    /// <summary>Zones selon le type de ligne d'une règle (règles générales) ; null = ZoneOptions pour toutes.</summary>
+    public Func<string, IReadOnlyList<Option<string>>>? ZoneLookup { get; set; }
 
     public RuleGroupViewModel(Guid? resourceId, string title, string defaultTarget, string hint, IEnumerable<AnonRule> rules,
                               string kindLabel = "", bool isAnonymized = true)
@@ -3218,7 +3233,8 @@ public sealed class RuleGroupViewModel : ObservableObject
         Rules.CollectionChanged += (_, _) => { OnPropertyChanged(nameof(Header)); OnPropertyChanged(nameof(StatusLabel)); };
         AddCommand = new RelayCommand(() => Rules.Insert(0, new AnonRule
         {
-            Id = NextId?.Invoke(), Target = DefaultTarget, Zone = "", Action = ResourceId is null ? AnonAction.Fake : AnonAction.Keep
+            Id = NextId?.Invoke(), Target = DefaultTarget, Zone = "", Action = ResourceId is null ? AnonAction.Fake : AnonAction.Keep,
+            ZoneLookup = ZoneLookup
         }));
         DeleteCommand = new RelayCommand(p => { if (p is AnonRule r) Rules.Remove(r); });
         UpCommand = new RelayCommand(p => Move(p as AnonRule, -1));
