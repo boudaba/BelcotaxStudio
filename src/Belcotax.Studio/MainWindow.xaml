@@ -1167,7 +1167,7 @@
                                             </DataGridTemplateColumn>
                                             <DataGridTemplateColumn Header="± %" Width="64" MinWidth="56">
                                                 <DataGridTemplateColumn.CellTemplate>
-                                                    <DataTemplate><TextBox Text="{Binding Spread, UpdateSourceTrigger=LostFocus, TargetNullValue=''}" Tag="10" ToolTip="Random near value: maximum gap around the real amount, in %" /></DataTemplate>
+                                                    <DataTemplate><TextBox Text="{Binding Spread, UpdateSourceTrigger=LostFocus, TargetNullValue=''}" Tag="10" ToolTip="Random near value: maximum gap around the real value — in % for an amount, in days for a date (default 30)" /></DataTemplate>
                                                 </DataGridTemplateColumn.CellTemplate>
                                             </DataGridTemplateColumn>
                                             <DataGridTemplateColumn Header="Decimals" Width="76" MinWidth="56">
@@ -1236,7 +1236,7 @@
                                             </DataGridTemplateColumn>
                                             <DataGridTemplateColumn Header="± %" Width="64" MinWidth="56">
                                                 <DataGridTemplateColumn.CellTemplate>
-                                                    <DataTemplate><TextBox Text="{Binding Spread, UpdateSourceTrigger=LostFocus, TargetNullValue=''}" Tag="10" ToolTip="Random near value: maximum gap around the real amount, in %" /></DataTemplate>
+                                                    <DataTemplate><TextBox Text="{Binding Spread, UpdateSourceTrigger=LostFocus, TargetNullValue=''}" Tag="10" ToolTip="Random near value: maximum gap around the real value — in % for an amount, in days for a date (default 30)" /></DataTemplate>
                                                 </DataGridTemplateColumn.CellTemplate>
                                             </DataGridTemplateColumn>
                                             <DataGridTemplateColumn Header="Decimals" Width="76" MinWidth="56">

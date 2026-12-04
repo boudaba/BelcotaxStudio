@@ -299,6 +299,13 @@ Console.WriteLine("\n== Règles d'anonymisation ==");
     Check(near >= 38565m && near <= 47135m && near != 42850m && near == Math.Round(near, 2) && other >= 900 && other <= 1100
           && (decimal)anonTest.Field(LineKind.Fiche, "2060", JsonValue.Create(42850.00m))! == near && anonTest.Field(LineKind.Fiche, "2061", JsonValue.Create(5m))!.ToString() == "5",
           $"Random near value ±10 % : 42850 → {near}, 1000 → {other} (stable, autres zones intactes)");
+    {
+        var anonDate = new Anonymizer { Rules = new() { new AnonRule { Target = "fiche", Zone = "2055", Action = AnonAction.RandomNear, Spread = 15 } } };
+        var d0 = DateTime.Parse("2026-06-15"); var dOut = anonDate.Field(LineKind.Fiche, "2055", JsonValue.Create("2026-06-15"))!.ToString();
+        var dd = DateTime.Parse(dOut);
+        Check(dd != d0 && Math.Abs((dd - d0).TotalDays) <= 15 && dd.Year == 2026 && anonDate.Field(LineKind.Fiche, "2055", JsonValue.Create("2026-06-15"))!.ToString() == dOut,
+              $"Random near sur une date : 2026-06-15 → {dOut} (±15 jours, stable)");
+    }
     Check(per.Key!.StartsWith("P-") && fi.Json["b"]!.ToString() == g.Lines.First(l => l.Kind == LineKind.Person).Key, "clés et références toujours cohérentes");
     var again = new MainViewModel(dlg);
     again.IsRulesOpen = true;

@@ -1923,6 +1923,15 @@ public sealed class Anonymizer
             }
             case AnonAction.RandomNear:
             {
+                // Date (AAAA-MM-JJ) : décalée de ±Spread jours (30 par défaut), même année si possible
+                if (DateTime.TryParseExact(original, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
+                {
+                    var days = (int)Math.Max(1, Math.Abs(rule.Spread ?? 30m));
+                    var shift = (int)(Number($"date:{scope}", original) % (2 * days + 1)) - days;
+                    var nd = date.AddDays(shift == 0 ? 1 : shift);
+                    if (nd.Year != date.Year) nd = date.AddDays(-(shift == 0 ? 1 : shift));
+                    return JsonValue.Create(nd.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+                }
                 if (ValueConverter.ParseNumber(original) is not decimal o) return value; // pas un nombre : inchangé
                 var dec = Math.Clamp(rule.Decimals, 0, 6);
                 var spread = Math.Abs(rule.Spread ?? 10m) / 100m;
