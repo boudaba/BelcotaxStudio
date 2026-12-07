@@ -120,25 +120,6 @@
                                 <Button Content="Clear all" Tag="&#xE894;" Style="{StaticResource ToolButton}" Command="{Binding ClearCommand}" ToolTip="Empty the mapping of every zone" />
                             </StackPanel>
                         </Border>
-                        <!-- Ligne d'aperçu : chercher, naviguer -->
-                        <Border Style="{StaticResource ToolGroup}" Visibility="{Binding IsNotDirectoryEntry, Converter={StaticResource BoolToVis}}">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBox Text="{Binding PreviewFind, UpdateSourceTrigger=PropertyChanged, Delay=400}" Width="160" Tag="🔍 Find in source…" BorderThickness="0"
-                                         ToolTip="Type any value (name, national number, amount…): the preview jumps to the first source row containing it, in any column, not case sensitive. Enter = next match.">
-                                    <TextBox.InputBindings>
-                                        <KeyBinding Key="Enter" Command="{Binding FindNextCommand}" />
-                                    </TextBox.InputBindings>
-                                </TextBox>
-                                <TextBlock Text="{Binding FindStatus}" Style="{StaticResource Dim}" FontSize="11" VerticalAlignment="Center" Margin="4,0,8,0" />
-                                <Rectangle Width="1" Fill="{StaticResource BorderBrush}" Margin="2,4,6,4" />
-                                <Button Content="&#xE76B;" Style="{StaticResource IconButton}" Command="{Binding PrevRowCommand}" ToolTip="Previous row" />
-                                <TextBlock Text="Row" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="4,0" />
-                                <TextBox Text="{Binding PreviewRowText, UpdateSourceTrigger=PropertyChanged, Delay=500}" Width="56" HorizontalContentAlignment="Center"
-                                         ToolTip="Preview row: row number in the Excel / CSV file (as shown in the Source tab). Type it, or use ◀ ▶." />
-                                <TextBlock Text="{Binding PreviewRowLabel}" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="4,0" />
-                                <Button Content="&#xE76C;" Style="{StaticResource IconButton}" Command="{Binding NextRowCommand}" ToolTip="Next row" />
-                            </StackPanel>
-                        </Border>
                     </WrapPanel>
 
                     <!-- ===== Résumé ===== -->
@@ -334,6 +315,25 @@
 
                         <Border Grid.Column="2" Style="{StaticResource Card}" Padding="10">
                             <DockPanel>
+                                <!-- Ligne d'aperçu : chercher, naviguer -->
+                                <Border Style="{StaticResource ToolGroup}" DockPanel.Dock="Top" Margin="0,0,0,10" HorizontalAlignment="Stretch"
+                                        Visibility="{Binding IsNotDirectoryEntry, Converter={StaticResource BoolToVis}}">
+                                    <WrapPanel Orientation="Horizontal">
+                                        <TextBox Text="{Binding PreviewFind, UpdateSourceTrigger=PropertyChanged, Delay=400}" Width="150" Tag="🔍 Find in source…" BorderThickness="0"
+                                                 ToolTip="Type any value (name, national number, amount…): the preview jumps to the first source row containing it, in any column, not case sensitive. Enter = next match.">
+                                            <TextBox.InputBindings>
+                                                <KeyBinding Key="Enter" Command="{Binding FindNextCommand}" />
+                                            </TextBox.InputBindings>
+                                        </TextBox>
+                                        <TextBlock Text="{Binding FindStatus}" Style="{StaticResource Dim}" FontSize="11" VerticalAlignment="Center" Margin="4,0,8,0" />
+                                        <Button Content="&#xE76B;" Style="{StaticResource IconButton}" Command="{Binding PrevRowCommand}" ToolTip="Previous row" />
+                                        <TextBlock Text="Row" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="4,0" />
+                                        <TextBox Text="{Binding PreviewRowText, UpdateSourceTrigger=PropertyChanged, Delay=500}" Width="56" HorizontalContentAlignment="Center"
+                                                 ToolTip="Preview row: row number in the Excel / CSV file (as shown in the Source tab). Type it, or use ◀ ▶." />
+                                        <TextBlock Text="{Binding PreviewRowLabel}" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="4,0" />
+                                        <Button Content="&#xE76C;" Style="{StaticResource IconButton}" Command="{Binding NextRowCommand}" ToolTip="Next row" />
+                                    </WrapPanel>
+                                </Border>
                                 <TextBlock DockPanel.Dock="Top" Text="JSON of the preview row" Style="{StaticResource H2}" />
                                 <TextBlock DockPanel.Dock="Top" Style="{StaticResource Dim}" FontSize="11.5" Margin="0,0,0,8"
                                            Text="Updated on every change. The full file is in &quot;Preview &amp; export&quot;." />
