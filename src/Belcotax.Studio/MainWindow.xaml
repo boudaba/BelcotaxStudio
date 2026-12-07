@@ -688,8 +688,13 @@
                                             Command="{Binding DataContext.ExportCommand, RelativeSource={RelativeSource AncestorType=Window}}" ToolTip="Ctrl+E" />
                                 </StackPanel>
                                 <StackPanel VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding Verdict}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" />
-                                    <TextBlock Text="{Binding Counts}" Style="{StaticResource Dim}" Margin="0,3,0,0" />
+                                    <!-- Verdict / compteurs : hauteur limitée (≈ 4 lignes) avec défilement, pour garder l'écran utilisable -->
+                                    <ScrollViewer MaxHeight="96" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Verdict}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                            <TextBlock Text="{Binding Counts}" Style="{StaticResource Dim}" Margin="0,3,0,0" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                    </ScrollViewer>
                                     <TextBlock Text="🕶 Anonymized — for tests or sharing only, do not send to the SPF" Foreground="{StaticResource WarningBrush}" Margin="0,4,0,0" FontSize="11.5"
                                                Visibility="{Binding DataContext.Anonymize, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />
                                     <!-- Options d'export : découpage des gros envois -->
