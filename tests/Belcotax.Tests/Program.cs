@@ -240,6 +240,15 @@ Console.WriteLine("\n== Anonymisation ==");
             cf.Mode = oldMode; if (oldCol != null) cf.Column = oldCol; cf.Value = oldVal;
         }
     }
+    {
+        vm.ViewSchemaCommand.Execute(vm.SelectedFiche);
+        Check(vm.IsSchemaViewOpen && vm.SchemaViewText.Contains("\"$id\"") && vm.SchemaViewText.Contains("\n  ") && vm.SchemaViewFile.StartsWith("fiches/fiche_") && !vm.SchemaViewText.Contains("\\u00"),
+              $"📄 Schema : fichier de règles de la fiche affiché ({vm.SchemaViewFile}, {vm.SchemaViewText.Length} caractères)");
+        vm.CloseSchemaViewCommand.Execute(null);
+        vm.ViewSchemaCommand.Execute(vm.Resources.First(r => r.Kind == LineKind.Person));
+        Check(vm.SchemaViewFile.StartsWith("resources/resource_person"), "📄 Schema d'une ressource : " + vm.SchemaViewFile);
+        vm.CloseSchemaViewCommand.Execute(null);
+    }
     var pv = vm.Resources.First(r => r.Kind == LineKind.Person);
     vm.SelectedResource = pv;
     Check(!pv.PreviewJson.Contains("Martin") && !F(pv, "ln").Preview.Contains("Martin") && F(pv, "ln").Preview.Contains(p0["ln"]![0]!.ToString()), "aperçu du mapping anonymisé aussi (nom fictif en lettres seules)");

@@ -114,6 +114,9 @@
                             <Button Content="✨ Suggest from headers" Command="{Binding AutoMapCommand}"
                                     Visibility="{Binding IsNotDirectoryEntry, Converter={StaticResource BoolToVis}}"
                                     ToolTip="Automatically links columns whose header matches a zone (e.g. &quot;First name&quot;, &quot;NISS&quot;, &quot;2060&quot;)" />
+                            <Button Content="📄 Schema" Style="{StaticResource GhostButton}"
+                                    Command="{Binding DataContext.ViewSchemaCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}"
+                                    ToolTip="Show the SPF rules file (JSON schema from the zip) of this fiche or resource: zones, types, allowed values, required zones" />
                             <Button Content="Clear all" Command="{Binding ClearCommand}" Style="{StaticResource GhostButton}" />
                         </StackPanel>
                     </DockPanel>
@@ -1274,6 +1277,26 @@
         </Border>
 
         <!-- ===== 🗂 Registre des clés ===== -->
+        <!-- ===== Aperçu du schéma du SPF (fichier de règles du zip) ===== -->
+        <Border Grid.Row="0" Grid.RowSpan="3" Background="#CC0E0F11" Visibility="{Binding IsSchemaViewOpen, Converter={StaticResource BoolToVis}}">
+            <Border Style="{StaticResource Card}" Margin="50,36" MaxWidth="1250" Padding="22">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <Button Content="Copy" Command="{Binding CopySchemaCommand}" Style="{StaticResource GhostButton}" />
+                            <Button Content="Open folder" Command="{Binding OpenSchemaFolderCommand}" Style="{StaticResource GhostButton}" ToolTip="Folder where the zip was extracted" />
+                            <Button Content="Close" Command="{Binding CloseSchemaViewCommand}" Style="{StaticResource AccentButton}" Margin="0" IsCancel="True" />
+                        </StackPanel>
+                        <TextBlock Text="{Binding SchemaViewTitle, StringFormat=📄 {0}}" Style="{StaticResource H1}" TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Text="{Binding SchemaViewFile}" Style="{StaticResource Dim}" FontFamily="{StaticResource MonoFont}" FontSize="11.5" Margin="0,0,0,10" />
+                    <TextBox Text="{Binding SchemaViewText, Mode=OneWay}" IsReadOnly="True" FontFamily="{StaticResource MonoFont}" FontSize="12"
+                             AcceptsReturn="True" TextWrapping="NoWrap" VerticalContentAlignment="Top"
+                             VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" />
+                </DockPanel>
+            </Border>
+        </Border>
+
         <Border Grid.Row="0" Grid.RowSpan="3" Background="#CC0E0F11" Visibility="{Binding IsRegistryOpen, Converter={StaticResource BoolToVis}}">
             <Border Style="{StaticResource Card}" Margin="50,36" MaxWidth="1250" Padding="22">
                 <DockPanel>

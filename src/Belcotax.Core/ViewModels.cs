@@ -2737,6 +2737,40 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
         set { if (SetProperty(ref _registrySearch, value ?? "")) RefreshRegistry(); }
     }
 
+    // ---------- Aperçu du schéma (fichier de règles du SPF contenu dans le zip) ----------
+
+    private bool _schemaViewOpen;
+    public bool IsSchemaViewOpen { get => _schemaViewOpen; set => SetProperty(ref _schemaViewOpen, value); }
+    public string SchemaViewTitle { get; private set; } = "";
+    public string SchemaViewFile { get; private set; } = "";
+    public string SchemaViewText { get; private set; } = "";
+    private string? _schemaViewPath;
+
+    /// <summary>Ouvre le schéma JSON de la fiche ou de la ressource (paramètre MappingViewModel ; à défaut, l'élément affiché).</summary>
+    public RelayCommand ViewSchemaCommand => _viewSchema ??= new RelayCommand(p =>
+    {
+        var t = (p as MappingViewModel)?.Target ?? (p as TargetSchema) ?? _selectedResource?.Target ?? SelectedFormat;
+        if (t is null) { Status = "Choose a certificate type first."; return; }
+        SchemaViewTitle = t.DisplayName;
+        _schemaViewPath = t.FilePath;
+        SchemaViewFile = t.FilePath is null ? t.S : $"{Path.GetFileName(Path.GetDirectoryName(t.FilePath))}/{Path.GetFileName(t.FilePath)}  ·  {t.S}";
+        SchemaViewText = t.Schema.ToJsonString(new System.Text.Json.JsonSerializerOptions
+        {
+            WriteIndented = true,
+            Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+        });
+        OnPropertyChanged(nameof(SchemaViewTitle)); OnPropertyChanged(nameof(SchemaViewFile)); OnPropertyChanged(nameof(SchemaViewText));
+        IsSchemaViewOpen = true;
+    });
+    private RelayCommand? _viewSchema;
+    public RelayCommand CloseSchemaViewCommand => _closeSchemaView ??= new RelayCommand(() => IsSchemaViewOpen = false);
+    private RelayCommand? _closeSchemaView;
+    public RelayCommand CopySchemaCommand => _copySchema ??= new RelayCommand(() => { Dialogs.CopyToClipboard(SchemaViewText); Status = "Schema copied to the clipboard."; });
+    private RelayCommand? _copySchema;
+    public RelayCommand OpenSchemaFolderCommand => _openSchemaFolder ??= new RelayCommand(() =>
+    { if (_schemaViewPath is not null && Path.GetDirectoryName(_schemaViewPath) is string d) Dialogs.OpenFolder(d); });
+    private RelayCommand? _openSchemaFolder;
+
     public RelayCommand OpenRegistryCommand => _openRegistry ??= new RelayCommand(() => IsRegistryOpen = true);
     public RelayCommand CloseRegistryCommand => _closeRegistry ??= new RelayCommand(() => IsRegistryOpen = false);
     public RelayCommand DeleteRegistryEntryCommand => _deleteRegistry ??= new RelayCommand(p =>

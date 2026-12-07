@@ -783,6 +783,8 @@ public sealed class TargetSchema
     public LineKind Kind { get; init; }
     public IReadOnlyList<TargetField> Fields { get; init; } = Array.Empty<TargetField>();
     public JsonObject Schema { get; init; } = new();
+    /// <summary>Fichier du schéma (extrait du zip), ex. « fiches/fiche_2026_50_2_fr.json ».</summary>
+    public string? FilePath { get; init; }
 
     public string DisplayName => Kind == LineKind.Fiche && Description != null ? $"{Title} — {Description}" : Title;
     public override string ToString() => DisplayName;
@@ -879,6 +881,7 @@ public sealed class SchemaCatalog
                 Description = root["description"]?.ToString(),
                 Kind = kind,
                 Schema = root,
+                FilePath = file,
                 Fields = Flatten(root)
             };
             (kind == LineKind.Fiche ? fiches : resources).Add(target);
