@@ -249,6 +249,17 @@ Console.WriteLine("\n== Anonymisation ==");
         Check(vm.SchemaViewFile.StartsWith("resources/resource_person"), "📄 Schema d'une ressource : " + vm.SchemaViewFile);
         vm.CloseSchemaViewCommand.Execute(null);
     }
+    {
+        var fr = vm.Resources.First(r => r.Kind == LineKind.Person && r.Source?.Loaded != null);
+        var ld = fr.Source!.Loaded!;
+        var target = ld.DataRows.Count - 1; var col = ld.Columns.First(c => !string.IsNullOrWhiteSpace(ld.Value(ld.DataRows[target], c)) && ld.Value(ld.DataRows[target], c)!.Length > 3);
+        var needle = ld.Value(ld.DataRows[target], col)!.ToUpperInvariant();
+        fr.PreviewIndex = 0; fr.PreviewFind = needle;
+        Check(ld.Value(ld.DataRows[fr.PreviewIndex], col)!.Contains(needle, StringComparison.OrdinalIgnoreCase) && fr.FindStatus != "not found",
+              $"🔍 Find in source « {needle} » → ligne {fr.PreviewRowText} ({fr.FindStatus})");
+        fr.PreviewFind = "zzz-introuvable"; Check(fr.FindStatus == "not found", "🔍 valeur absente → not found");
+        fr.PreviewFind = ""; fr.PreviewIndex = 0;
+    }
     var pv = vm.Resources.First(r => r.Kind == LineKind.Person);
     vm.SelectedResource = pv;
     Check(!pv.PreviewJson.Contains("Martin") && !F(pv, "ln").Preview.Contains("Martin") && F(pv, "ln").Preview.Contains(p0["ln"]![0]!.ToString()), "aperçu du mapping anonymisé aussi (nom fictif en lettres seules)");

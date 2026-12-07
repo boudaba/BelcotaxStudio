@@ -1188,6 +1188,40 @@ public sealed class MappingViewModel : ObservableObject
     /// N° de ligne du fichier (Excel ou CSV, comme affiché à gauche de la feuille) sur lequel baser l'aperçu.
     /// Une ligne hors données (en-tête, ligne ignorée) prend la ligne de données la plus proche qui suit.
     /// </summary>
+    /// <summary>Texte cherché dans la source (toutes colonnes, sans casse) pour aller à la ligne d'aperçu qui le contient.</summary>
+    public string PreviewFind
+    {
+        get => _previewFind;
+        set { if (SetProperty(ref _previewFind, value ?? "")) { _findFrom = -1; FindNext(); } }
+    }
+    private string _previewFind = "";
+    private int _findFrom = -1;
+    private string _findStatus = "";
+    public string FindStatus { get => _findStatus; private set => SetProperty(ref _findStatus, value); }
+    public RelayCommand FindNextCommand => _findNextCmd ??= new RelayCommand(FindNext);
+    private RelayCommand? _findNextCmd;
+
+    /// <summary>Ligne de données suivante (en bouclant) dont une cellule contient le texte cherché.</summary>
+    public void FindNext()
+    {
+        var l = _source?.Loaded;
+        var q = _previewFind.Trim();
+        if (l is null || q.Length == 0) { FindStatus = ""; return; }
+        var n = l.DataRows.Count;
+        var start = _findFrom < 0 ? _previewIndex : _previewIndex + 1;
+        var hits = 0; int? first = null;
+        for (var k = 0; k < n; k++)
+        {
+            var i = (start + k) % n;
+            if (l.Columns.Any(c => l.Value(l.DataRows[i], c)?.Contains(q, StringComparison.OrdinalIgnoreCase) == true))
+            { hits++; first ??= i; if (hits > 1) break; }
+        }
+        _findFrom = 0;
+        if (first is null) { FindStatus = "not found"; return; }
+        FindStatus = hits > 1 ? "Enter = next" : "only match";
+        PreviewIndex = first.Value;
+    }
+
     public string PreviewRowText
     {
         get
