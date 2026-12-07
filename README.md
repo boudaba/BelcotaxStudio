@@ -33,6 +33,7 @@ Aucune dépendance NuGet : la lecture d'Excel (.xlsx), du CSV et la validation s
    - Pour un CSV : le séparateur et l'encodage sont détectés.
 5. **Ressources** : le contact et le débiteur (fixes), et les bénéficiaires (une personne par ligne). **✨ Suggérer** relie les colonnes évidentes.
 6. **Mapping** : pour chaque zone de la fiche, d'où vient la valeur. Les colonnes sont affichées avec leur lettre (`C · Brut`) ; une colonne lit la cellule de la ligne en cours (C5, C6, C7…). Syntaxe **`C*`** en mode *Cell* : colonne C, ligne en cours (aussi `Feuil2!C*` pour la même ligne d'une autre feuille, et `{C*}` dans un modèle). `B4` reste une cellule fixe.
+   - Colonne **⚡ Only if…** : condition d'activation de la zone — elle n'est produite que si la condition est vraie. `[2032] = 1` (valeur produite pour la zone 2032), `{H} = Y` ou `{Statut} = Y|O|1` (valeur de la source), opérateurs `= != > < >= <= contains`, `not contains`, `starts with`, `empty`, `not empty`, combinés avec `and` / `or`. Vide = toujours. Dans l'aperçu, une zone désactivée affiche « ⏸ off ».
    - Bouton **📄 Schema** : affiche le fichier de règles du SPF (schéma JSON contenu dans le zip) de la fiche ou de la ressource ouverte — zones, types, valeurs permises, zones obligatoires ; *Copy* et *Open folder*.
    - Les choix possibles : colonne, valeur fixe, cellule (`Paramètres!B2`), modèle (`F-{Matricule}`) ou ressource (`d`, `b`, `c`…).
    - L'aperçu et le JSON se mettent à jour en direct.

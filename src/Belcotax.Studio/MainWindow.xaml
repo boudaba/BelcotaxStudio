@@ -273,6 +273,26 @@
                                     </DataGridTemplateColumn.CellTemplate>
                                 </DataGridTemplateColumn>
 
+                                <!-- Condition d'activation -->
+                                <DataGridTemplateColumn Header="⚡ Only if…" Width="170" MinWidth="110">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBox Text="{Binding Condition, UpdateSourceTrigger=PropertyChanged, Delay=500}" Tag="always" IsEnabled="{Binding IsUsed}"
+                                                     FontFamily="{StaticResource MonoFont}" FontSize="12">
+                                                <TextBox.ToolTip>
+                                                    <TextBlock MaxWidth="420" TextWrapping="Wrap"><Run FontWeight="SemiBold" Text="Condition: the zone is only produced when it is true." /><LineBreak />
+                                                        <Run Text="[2032] = 1  —  value produced for zone 2032" /><LineBreak />
+                                                        <Run Text="{}{H} = Y  —  value of column H in the source (or {Status})" /><LineBreak />
+                                                        <Run Text="{}{H} = Y|O|1  —  one of several values" /><LineBreak />
+                                                        <Run Text="Operators: = != &gt; &lt; &gt;= &lt;= contains, not contains, starts with, empty, not empty" /><LineBreak />
+                                                        <Run Text="Combine with and / or:  [2060] &gt; 0 and {Type} != retired" /><LineBreak />
+                                                        <Run Text="Empty = always." /></TextBlock>
+                                                </TextBox.ToolTip>
+                                            </TextBox>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+
                                 <!-- Aperçu -->
                                 <DataGridTemplateColumn Header="Preview" Width="320" MinWidth="140" IsReadOnly="True">
                                     <DataGridTemplateColumn.CellTemplate>

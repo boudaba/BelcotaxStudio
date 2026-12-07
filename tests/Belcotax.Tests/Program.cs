@@ -260,6 +260,27 @@ Console.WriteLine("\n== Anonymisation ==");
         fr.PreviewFind = "zzz-introuvable"; Check(fr.FindStatus == "not found", "🔍 valeur absente → not found");
         fr.PreviewFind = ""; fr.PreviewIndex = 0;
     }
+    {
+        // Condition d'activation : [zone] et {colonne}
+        var fi = vm.SelectedFiche!;
+        var zA = fi.AllFields.First(f => ValueConverter.IsZeroOne(f.Field) && !f.IsUsed);
+        var zB = fi.AllFields.First(f => !f.IsUsed && f != zA && f.Field.Type == "string" && f.Field.Choices.Count == 0 && !f.Field.IsReference);
+        zA.Mode = MappingMode.Constant; zA.Value = "1";
+        zB.Mode = MappingMode.Constant; zB.Value = "ok"; zB.Condition = $"[{zA.Field.Code}] = 1";
+        var on = fi.PreviewJson.Contains("\"ok\"") && !zB.IsConditionOff;
+        zA.Value = "0";
+        var off = !fi.PreviewJson.Contains("\"ok\"") && zB.IsConditionOff && zB.Preview.Contains("off");
+        var ld = fi.Source!.Loaded!; var col = ld.Columns.First(c => !string.IsNullOrWhiteSpace(ld.Value(ld.DataRows[fi.PreviewIndex], c)));
+        var cv = ld.Value(ld.DataRows[fi.PreviewIndex], col)!;
+        zB.Condition = "{" + col + "} = " + cv.ToUpperInvariant() + "|zzz"; var colOn = !zB.IsConditionOff && fi.PreviewJson.Contains("\"ok\"");
+        zB.Condition = "{" + col + "} empty or [" + zA.Field.Code + "] = 0"; var orOn = !zB.IsConditionOff;
+        zB.Condition = "{" + col + "} not empty and [" + zA.Field.Code + "] = 1"; var andOff = zB.IsConditionOff;
+        zB.Condition = "n'importe quoi ?"; var badSyn = zB.HasPreviewError;
+        Check(on && off && colOn && orOn && andOff && badSyn,
+              $"condition d'activation : [{zA.Field.Code}] = 1 ({on}/{off}), colonne ({colOn}), or ({orOn}), and ({andOff}), syntaxe ({badSyn})");
+        var g = vm.CreateGenerator()!.Generate();
+        zB.Condition = null; zB.Mode = MappingMode.None; zA.Mode = MappingMode.None;
+    }
     var pv = vm.Resources.First(r => r.Kind == LineKind.Person);
     vm.SelectedResource = pv;
     Check(!pv.PreviewJson.Contains("Martin") && !F(pv, "ln").Preview.Contains("Martin") && F(pv, "ln").Preview.Contains(p0["ln"]![0]!.ToString()), "aperçu du mapping anonymisé aussi (nom fictif en lettres seules)");

@@ -668,6 +668,28 @@ public sealed class FieldViewModel : ObservableObject
 
     public bool HasRegex => !string.IsNullOrEmpty(Model.RegexFind);
 
+    // ---------- Condition d'activation ----------
+
+    /// <summary>La zone n'est produite que si la condition est vraie (ex. « [2032] = 1 », « {H} = Y »).</summary>
+    public string? Condition
+    {
+        get => Model.Condition;
+        set
+        {
+            if (_parent.IsLocked) { OnPropertyChanged(); return; } // 🔒 refusé : l'écran reprend la valeur
+            var v = string.IsNullOrWhiteSpace(value) ? null : value;
+            if (Model.Condition == v) return;
+            Model.Condition = v;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasCondition));
+            _parent.RefreshPreview(); // une condition peut dépendre d'autres zones : tout l'aperçu
+        }
+    }
+    public bool HasCondition => !string.IsNullOrWhiteSpace(Model.Condition);
+    private bool _conditionOff;
+    /// <summary>Condition fausse sur la ligne d'aperçu : la zone ne sera pas produite.</summary>
+    public bool IsConditionOff { get => _conditionOff; private set => SetProperty(ref _conditionOff, value); }
+
     public static IReadOnlyList<Option<RegexMode>> RegexModeOptions { get; } = new[]
     {
         new Option<RegexMode>(RegexMode.Replace, "Replace"),
@@ -700,7 +722,15 @@ public sealed class FieldViewModel : ObservableObject
 
     internal void UpdatePreview(Generator? gen, RowContext ctx)
     {
+        IsConditionOff = false;
         if (!Model.IsUsed || gen is null) { Preview = ""; HasPreviewError = false; return; }
+        if (!gen.ConditionHolds(Model, _parent.Model, ctx, out var condError))
+        {
+            Preview = condError is null ? "⏸ off — condition not met on this row" : "condition: " + condError;
+            HasPreviewError = condError != null;
+            IsConditionOff = condError is null;
+            return;
+        }
         if (Model.Mode == MappingMode.Resource)
         {
             Preview = SelectedResourceName is string n ? $"→ {n}" : "choose a resource";
@@ -818,6 +848,7 @@ public sealed class MappingViewModel : ObservableObject
     }
 
     public ObservableCollection<FieldViewModel> VisibleFields { get; } = new();
+    public IReadOnlyList<FieldViewModel> AllFields => _allFields;
     public ObservableCollection<string> Columns { get; } = new();
     /// <summary>Colonnes précédées d'un choix vide (pour « aucune »).</summary>
     public ObservableCollection<string> ColumnsWithNone { get; } = new() { NoColumn };
@@ -1309,6 +1340,7 @@ public sealed class MappingViewModel : ObservableObject
             var obj = new System.Text.Json.Nodes.JsonObject { ["$s"] = _target.S };
             foreach (var f in _allFields.Where(f => f.IsUsed))
             {
+                if (!gen.ConditionHolds(f.Model, Model, ctx, out _)) continue;
                 System.Text.Json.Nodes.JsonNode? node;
                 if (f.Mode == MappingMode.Resource)
                     node = f.ResourceId is Guid id ? (_main.ResourceKeyPreview(id, ctx) ?? $"<{f.SelectedResourceName}>") : null;
@@ -1349,7 +1381,10 @@ public sealed class MappingViewModel : ObservableObject
     {
         // Remplir une zone d'un groupe rend obligatoires les autres zones requises du groupe (point jaune)
         foreach (var g in _allFields.Where(x => x.Field.RequiredInParent && x.Field.Parent == f.Field.Parent)) g.NotifyRequired();
-        f.UpdatePreview(PreviewGenerator, PreviewContext());
+        var gen = PreviewGenerator; var ctx = PreviewContext();
+        f.UpdatePreview(gen, ctx);
+        // Les zones dont la condition cite celle-ci ([2032]) sont recalculées
+        foreach (var o in _allFields.Where(o => o != f && o.HasCondition && o.Condition!.Contains(f.Field.Code))) o.UpdatePreview(gen, ctx);
         OnPropertyChanged(nameof(Summary));
         OnPropertyChanged(nameof(UsedCount));
         OnPropertyChanged(nameof(HasMissingRequired));

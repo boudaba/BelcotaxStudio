@@ -86,6 +86,11 @@ public sealed class FieldMapping
     public bool RegexOnlyWhenAnonymized { get; set; }
     /// <summary>Replace : remplacer ce qui est trouvé ; Extract : ne garder que ce qui est trouvé (1er groupe s'il y en a).</summary>
     public RegexMode RegexMode { get; set; } = RegexMode.Replace;
+    /// <summary>
+    /// Condition d'activation : la zone n'est produite que si elle est vraie.
+    /// Ex. « [2032] = 1 », « {H} = Y », « {Statut} != retraité and [2060] > 0 ».
+    /// </summary>
+    public string? Condition { get; set; }
 
     [JsonIgnore] public bool IsUsed => Mode != MappingMode.None;
 }
@@ -986,6 +991,86 @@ public sealed class Generator
     /// <summary>Année de revenus de l'envoi : valeur de {#year} dans les modèles (ex. clés de fiches).</summary>
     public int? IncomeYear { get; set; }
 
+    // ---------- Conditions d'activation d'une zone ----------
+
+    private static readonly Regex ConditionClause = new(
+        @"^\s*(?<l>\{[^{}]+\}|\[[^\[\]]+\]|[^\s=!<>]+)\s*(?:(?<op>!=|<>|>=|<=|=|>|<|\bnot\s+contains\b|\bcontains\b|\bstarts\s+with\b)\s*(?<r>.*?)|(?<op>\bis\s+not\s+empty\b|\bis\s+empty\b|\bnot\s+empty\b|\bempty\b))\s*$",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    /// <summary>
+    /// Vrai si la zone doit être produite. Syntaxe : <c>gauche opérateur valeur</c>, reliées par <c>and</c> / <c>or</c>
+    /// (and prioritaire). Gauche : <c>{colonne}</c> ou <c>{C*}</c> (valeur de la source), <c>[2032]</c> (valeur produite
+    /// pour une autre zone de la même fiche/ressource). Opérateurs : = != &gt; &lt; &gt;= &lt;= contains, not contains,
+    /// starts with, empty, not empty. Valeurs comparées en nombres si possible, sinon en texte sans casse ; plusieurs
+    /// valeurs possibles séparées par | (« {H} = Y|O|1 »).
+    /// </summary>
+    public bool ConditionHolds(FieldMapping fm, TargetMapping m, RowContext ctx, out string? error)
+    {
+        error = null;
+        var cond = fm.Condition?.Trim();
+        if (string.IsNullOrEmpty(cond)) return true;
+        var ors = Regex.Split(cond, @"\s+(?:or|ou|\|\|)\s+", RegexOptions.IgnoreCase);
+        foreach (var or in ors)
+        {
+            var all = true;
+            foreach (var clause in Regex.Split(or, @"\s+(?:and|et|&&)\s+", RegexOptions.IgnoreCase))
+            {
+                var mt = ConditionClause.Match(clause);
+                if (!mt.Success) { error = $"cannot read \"{clause.Trim()}\" (e.g. [2032] = 1, {{H}} = Y, {{Status}} empty)"; return false; }
+                var left = ConditionValue(mt.Groups["l"].Value.Trim(), m, ctx, out var e);
+                if (e != null) { error = e; return false; }
+                if (!Compare(left, Regex.Replace(mt.Groups["op"].Value.Trim().ToLowerInvariant(), @"\s+", " "), mt.Groups["r"].Value.Trim().Trim('"', '\''))) { all = false; break; }
+            }
+            if (all) return true;
+        }
+        return false;
+    }
+
+    private string ConditionValue(string token, TargetMapping m, RowContext ctx, out string? error)
+    {
+        error = null;
+        if (token.StartsWith('{')) return ApplyTemplate(token, ctx, out error);
+        var code = token.Trim('[', ']');
+        var ts = _catalog.Find(m.S);
+        var field = ts?.Fields.FirstOrDefault(f => f.Path == code) ?? ts?.Fields.FirstOrDefault(f => f.Code == code);
+        if (field is null)
+        {
+            // Pas une zone : nom ou lettre de colonne écrit sans accolades
+            if (!token.StartsWith('[') && ctx.Source?.HasColumn(code) == true) return ApplyTemplate("{" + code + "}", ctx, out error);
+            error = $"zone or column \"{code}\" not found";
+            return "";
+        }
+        if (!m.Fields.TryGetValue(field.Path, out var other) || !other.IsUsed || other.Mode is MappingMode.Resource or MappingMode.Lookup) return "";
+        var copy = new FieldMapping
+        {
+            Mode = other.Mode, Column = other.Column, Value = other.Value, Transform = other.Transform, ValueMap = other.ValueMap, DateFormat = other.DateFormat,
+            RegexFind = other.RegexFind, RegexReplace = other.RegexReplace, RegexMode = other.RegexMode, RegexOnlyWhenAnonymized = other.RegexOnlyWhenAnonymized
+        };
+        var (node, err) = Evaluate(copy, field, ctx); // sans anonymisation : on compare aux vraies valeurs
+        return err is null && node is not null ? (node is JsonValue v && v.TryGetValue<string>(out var str) ? str : node.ToJsonString()) : "";
+    }
+
+    private static bool Compare(string left, string op, string right)
+    {
+        static decimal? Num(string x) => ValueConverter.ParseNumber(x);
+        bool Eq(string r) => Num(left) is decimal a && Num(r) is decimal b ? a == b : string.Equals(left.Trim(), r.Trim(), StringComparison.OrdinalIgnoreCase);
+        int? Cmp() => Num(left) is decimal a && Num(right) is decimal b ? a.CompareTo(b)
+            : left.Length > 0 && right.Length > 0 ? string.Compare(left.Trim(), right.Trim(), StringComparison.OrdinalIgnoreCase) : null;
+        var options = right.Split('|');
+        return op switch
+        {
+            "=" => options.Any(Eq),
+            "!=" or "<>" => !options.Any(Eq),
+            ">" => Cmp() > 0, "<" => Cmp() < 0, ">=" => Cmp() >= 0, "<=" => Cmp() <= 0,
+            "contains" => options.Any(o => left.Contains(o, StringComparison.OrdinalIgnoreCase)),
+            "not contains" => !options.Any(o => left.Contains(o, StringComparison.OrdinalIgnoreCase)),
+            "starts with" => options.Any(o => left.StartsWith(o, StringComparison.OrdinalIgnoreCase)),
+            "empty" or "is empty" => string.IsNullOrWhiteSpace(left),
+            "not empty" or "is not empty" => !string.IsNullOrWhiteSpace(left),
+            _ => false
+        };
+    }
+
     private string ApplyTemplate(string template, RowContext ctx, out string? error)
     {
         string? err = null;
@@ -1168,6 +1253,11 @@ public sealed class Generator
         {
             if (!m.Fields.TryGetValue(field.Path, out var fm) || !fm.IsUsed) continue;
             var label = Label(field);
+            if (!ConditionHolds(fm, m, ctx, out var condError))
+            {
+                if (condError != null) errors.Add($"{label}: condition — {condError}");
+                continue;
+            }
             JsonNode? node;
             if (fm.Mode == MappingMode.Resource)
             {
