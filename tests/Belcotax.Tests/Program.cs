@@ -124,6 +124,26 @@ dlg.NextSave = Path.Combine(outDir, "export.jsonl");
 vm.ExportCommand.Execute(null); vm.WhenIdle().Wait();
 Console.WriteLine($"Export : {File.Exists(dlg.NextSave)} ({File.ReadAllLines(dlg.NextSave).Length} lignes) — {dlg.LastInfo?.Split('\n')[0]}");
 
+// Retour d'erreurs du SPF : JSON, JSON Lines, texte
+{
+    var pr = vm.Preview; var res = pr.Result!;
+    var fl = res.Lines.First(l => l.Kind == LineKind.Fiche);
+    var rl = res.Lines.First(l => l.Kind == LineKind.Person);
+    pr.SpfErrorText = $$"""{"status":"rejected","errors":[{"key":"{{fl.Key}}","path":"/2060","message":"Required property missing"},{"line":{{rl.Index}},"field":"i.ssin","message":"Invalid format (modulo 97)"}]}""";
+    pr.AnalyzeSpfErrors();
+    var a0 = pr.SpfFindings.ElementAtOrDefault(0); var a1 = pr.SpfFindings.ElementAtOrDefault(1);
+    Check(pr.SpfFindings.Count == 2 && a0!.Line == fl && a0.Zone == "2060" && a0.Advice.Contains("required") && a1!.Line == rl && a1.Zone == "i.ssin" && a1.Advice.Contains("modulo"),
+          $"rapport SPF (JSON) : {pr.SpfSummary} | {a0?.Where} {a0?.ZoneLabel} → {a0?.Advice}");
+    pr.SelectedSpfFinding = a1; Check(pr.Selected?.Line == rl, "rapport SPF : choisir un problème sélectionne sa ligne dans la preview");
+    pr.SpfErrorText = $"{{\"lineNumber\": {fl.Index}, \"errors\": [\"zone 2060 must be a number\"]}}\n{{\"lineNumber\": {rl.Index}, \"errors\": [\"duplicate key\"]}}";
+    pr.AnalyzeSpfErrors();
+    Check(pr.SpfFindings.Count == 2 && pr.SpfFindings[0].Line == fl && pr.SpfFindings[1].Advice.Contains("Duplicate"), $"rapport SPF (JSON Lines) : {pr.SpfSummary}");
+    pr.SpfErrorText = $"Ligne {fl.Index} : la zone 2060 est obligatoire\nErreur générale sans ligne";
+    pr.AnalyzeSpfErrors();
+    Check(pr.SpfFindings.Count == 2 && pr.SpfFindings[0].Line == fl && !pr.SpfFindings[1].Matched, $"rapport SPF (texte) : {pr.SpfSummary}");
+    pr.Filter = "All"; pr.SpfErrorText = ""; pr.SpfFindings.Clear();
+}
+
 // Enregistrement automatique par format
 var jsonl10 = vm.Preview.Result!.ToJsonl();
 vm.WhenIdle().Wait(); // chargements de sources terminés (pas de fil d'interface dans les tests)

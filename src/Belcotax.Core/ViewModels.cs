@@ -1459,6 +1459,47 @@ public sealed class PreviewViewModel : ObservableObject
     public RelayCommand CopyJsonlCommand { get; }
     public RelayCommand CopyLineCommand { get; }
 
+    // ---------- Retour d'erreurs du SPF : coller, analyser, aller à la ligne ----------
+
+    private bool _spfOpen;
+    public bool IsSpfErrorsOpen { get => _spfOpen; set => SetProperty(ref _spfOpen, value); }
+    private string _spfText = "";
+    /// <summary>Texte collé : JSON, JSON Lines ou simple texte du rapport du SPF.</summary>
+    public string SpfErrorText { get => _spfText; set => SetProperty(ref _spfText, value ?? ""); }
+    public ObservableCollection<SpfFinding> SpfFindings { get; } = new();
+    private string _spfSummary = "";
+    public string SpfSummary { get => _spfSummary; private set => SetProperty(ref _spfSummary, value); }
+    private SpfFinding? _spfSelected;
+    /// <summary>Choisir un problème sélectionne sa ligne dans la liste de la preview.</summary>
+    public SpfFinding? SelectedSpfFinding
+    {
+        get => _spfSelected;
+        set
+        {
+            if (!SetProperty(ref _spfSelected, value) || value?.Line is not { } line) return;
+            if (Lines.All(l => l.Line != line)) { _filter = "All"; _search = ""; OnPropertyChanged(nameof(Filter)); OnPropertyChanged(nameof(Search)); Fill(); }
+            Selected = Lines.FirstOrDefault(l => l.Line == line);
+        }
+    }
+
+    public RelayCommand OpenSpfErrorsCommand => _openSpf ??= new RelayCommand(() => IsSpfErrorsOpen = true);
+    private RelayCommand? _openSpf;
+    public RelayCommand CloseSpfErrorsCommand => _closeSpf ??= new RelayCommand(() => IsSpfErrorsOpen = false);
+    private RelayCommand? _closeSpf;
+    public RelayCommand AnalyzeSpfErrorsCommand => _analyzeSpf ??= new RelayCommand(AnalyzeSpfErrors);
+    private RelayCommand? _analyzeSpf;
+
+    public void AnalyzeSpfErrors()
+    {
+        SpfFindings.Clear();
+        var found = SpfErrorAnalyzer.Analyze(_spfText, _result, _main.Catalog);
+        foreach (var f in found) SpfFindings.Add(f);
+        var matched = found.Count(f => f.Matched);
+        SpfSummary = found.Count == 0 ? "Nothing to analyse: paste the SPF error report (JSON or text)."
+            : $"{found.Count} problem(s) · {matched} linked to a line of the last generation" +
+              (_result is null ? " — click Generate first (same data) so the lines can be matched." : matched < found.Count ? " — the others: regenerate the same file (no limit, same filters) to link them." : ".");
+    }
+
     public GenerationResult? Result => _result;
     public string Verdict => _result?.Verdict ?? "Click \"Generate\" to produce the file.";
     public bool IsOk => _result != null && !_result.HasStructuralErrors && _result.Lines.Count > 0;
