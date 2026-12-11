@@ -714,57 +714,85 @@
                                     </Style.Triggers>
                                 </Style>
                             </Border.Style>
-                            <DockPanel>
-                                <!-- Actions : WrapPanel en bas du cadre, jamais coupées quand la fenêtre est étroite -->
-                                <WrapPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,10,0,0">
-                                    <!-- Anonymisation : à côté de Generate, avec ses règles -->
-                                    <CheckBox Content="🕶 Anonymize" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,6,0"
-                                              IsChecked="{Binding DataContext.Anonymize, RelativeSource={RelativeSource AncestorType=Window}}"
-                                              ToolTip="Replace the data of persons, contacts and organisations with fictitious values (see Rules…) in the mapping preview, this preview and the export. For tests or sharing only: never send an anonymized file to the SPF." />
-                                    <Button Content="Rules…" Tag="&#xE713;" Style="{StaticResource ToolButton}" Margin="0,0,14,0"
-                                            Command="{Binding DataContext.OpenRulesCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                            ToolTip="Choose what is anonymized and how: keep, fixed value, random number, random text, fake valid value, remove" />
-                                    <Button Content="Generate" Tag="&#xE72C;" Style="{StaticResource ToolButton}" Command="{Binding DataContext.GenerateCommand, RelativeSource={RelativeSource AncestorType=Window}}" ToolTip="F5" />
-                                    <Button Content="SPF errors…" Tag="&#xE7BA;" Style="{StaticResource ToolButton}" Command="{Binding OpenSpfErrorsCommand}"
-                                            ToolTip="Paste the error report sent back by the SPF (JSON or text): each problem is linked to its line, zone and source row, with what to fix" />
-                                    <Button Content="Validate a .jsonl…" Tag="&#xE73E;" Style="{StaticResource ToolButton}" Command="{Binding DataContext.ValidateFileCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                            ToolTip="Check an existing file (produced by this program or by payroll software)" />
-                                    <Button Content="Copy" Tag="&#xE8C8;" Style="{StaticResource ToolButton}" ToolTip="Copy the .jsonl to the clipboard" Command="{Binding CopyJsonlCommand}" />
-                                    <Button Content="Export the .jsonl…" Style="{StaticResource AccentButton}" Margin="0"
-                                            Command="{Binding DataContext.ExportCommand, RelativeSource={RelativeSource AncestorType=Window}}" ToolTip="Ctrl+E" />
-                                </WrapPanel>
-                                <StackPanel VerticalAlignment="Center">
-                                    <!-- Verdict / compteurs : hauteur limitée (≈ 4 lignes) avec défilement, pour garder l'écran utilisable -->
-                                    <ScrollViewer MaxHeight="96" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                            <StackPanel>
+                                <!-- Ligne 1 : verdict à gauche, actions principales à droite -->
+                                <DockPanel>
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top" Margin="12,0,0,0">
+                                        <Button Content="Generate" Tag="&#xE72C;" Style="{StaticResource ToolButton}" Command="{Binding DataContext.GenerateCommand, RelativeSource={RelativeSource AncestorType=Window}}" ToolTip="Generate the file again (F5)" />
+                                        <Button Style="{StaticResource AccentButton}" Margin="4,0,0,0" Command="{Binding DataContext.ExportCommand, RelativeSource={RelativeSource AncestorType=Window}}" ToolTip="Save the .jsonl file to send to the SPF (Ctrl+E)">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="&#xE74E;" FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                                <TextBlock Text="Export .jsonl…" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </Button>
+                                    </StackPanel>
+                                    <TextBlock DockPanel.Dock="Left" FontFamily="Segoe MDL2 Assets" FontSize="22" Margin="0,2,12,0" VerticalAlignment="Top">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Text" Value="&#xE946;" />
+                                                <Setter Property="Foreground" Value="{StaticResource TextDimBrush}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsOk}" Value="True"><Setter Property="Text" Value="&#xE930;" /><Setter Property="Foreground" Value="{StaticResource SuccessBrush}" /></DataTrigger>
+                                                    <DataTrigger Binding="{Binding IsKo}" Value="True"><Setter Property="Text" Value="&#xEA39;" /><Setter Property="Foreground" Value="{StaticResource ErrorBrush}" /></DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                    <!-- Verdict / compteurs : hauteur limitée avec défilement -->
+                                    <ScrollViewer MaxHeight="72" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                                         <StackPanel>
                                             <TextBlock Text="{Binding Verdict}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" />
-                                            <TextBlock Text="{Binding Counts}" Style="{StaticResource Dim}" Margin="0,3,0,0" TextWrapping="Wrap" />
+                                            <TextBlock Text="{Binding Counts}" Style="{StaticResource Dim}" Margin="0,2,0,0" TextWrapping="Wrap" />
+                                            <TextBlock Text="🕶 Anonymized — for tests or sharing only, do not send to the SPF" Foreground="{StaticResource WarningBrush}" Margin="0,2,0,0" FontSize="11.5"
+                                                       Visibility="{Binding DataContext.Anonymize, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />
                                         </StackPanel>
                                     </ScrollViewer>
-                                    <TextBlock Text="🕶 Anonymized — for tests or sharing only, do not send to the SPF" Foreground="{StaticResource WarningBrush}" Margin="0,4,0,0" FontSize="11.5"
-                                               Visibility="{Binding DataContext.Anonymize, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />
-                                    <!-- Options d'export : découpage des gros envois -->
-                                    <WrapPanel Margin="0,8,0,0">
-                                        <CheckBox Content="Resources and fiches in separate files" VerticalAlignment="Center"
-                                                  IsChecked="{Binding DataContext.ExportSeparateResources, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                  ToolTip="Recommended by the SPF for large files: first a file with contacts, organisations and persons, then the fiches" />
-                                        <TextBlock Text="Max fiches per file" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="4,0,6,0" />
-                                        <TextBox Text="{Binding DataContext.ExportMaxFiches, RelativeSource={RelativeSource AncestorType=Window}, UpdateSourceTrigger=LostFocus}" Width="80" Tag="no limit"
-                                                 ToolTip="Splits the fiches into several files. Without separate resources, each file also contains the persons and debtor its fiches need." />
-                                        <CheckBox Content="Skip fiches with errors" VerticalAlignment="Center" Margin="14,0,0,0"
-                                                  IsChecked="{Binding DataContext.ExportSkipInvalid, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                  ToolTip="Leaves out the fiches with errors, and the fiches whose beneficiary, debtor or contact has errors (e.g. missing company number). The others are exported; the left-out fiches are listed in a -skipped.txt report next to the file." />
-                                        <TextBlock Text="Export only the first" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="14,0,6,0" />
-                                        <TextBox Text="{Binding DataContext.ExportFicheLimit, RelativeSource={RelativeSource AncestorType=Window}, UpdateSourceTrigger=LostFocus}" Width="70" Tag="all"
-                                                 ToolTip="Test submission: only the first N fiches are exported, with the contact, debtor and beneficiaries they use. Empty = all fiches." />
-                                        <TextBlock Text="fiches" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="6,0,0,0" />
-                                        <TextBlock Text="{Binding DataContext.ExportPlan, RelativeSource={RelativeSource AncestorType=Window}}" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="14,0,0,0" FontSize="11.5" />
-                                    </WrapPanel>
-                                    <!-- Limites annoncées par le SPF (présentation BOW 2.0) : à mettre à jour quand le maximum sera publié -->
-                                    <TextBlock Style="{StaticResource Dim}" FontSize="11" Margin="0,4,0,0" TextWrapping="Wrap"
-                                               Text="ℹ SPF (BOW 2.0): submission size will be limited, but the maximum is not defined yet; for large files, send resources and fiches separately. A submission is rejected above 100 faulty fiches or 5 % (the lower of the two)." />
-                                </StackPanel>
-                            </DockPanel>
+                                </DockPanel>
+
+                                <!-- Ligne 2 : groupes d'options et d'outils, qui passent à la ligne -->
+                                <WrapPanel Margin="0,12,0,0">
+                                    <!-- Données de test -->
+                                    <Border Style="{StaticResource ToolGroup}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <CheckBox Content="🕶 Anonymize" VerticalAlignment="Center" Margin="4,0,6,0"
+                                                      IsChecked="{Binding DataContext.Anonymize, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                      ToolTip="Replace the data of persons, contacts and organisations with fictitious values (see Rules) in the mapping preview, this preview and the export. For tests or sharing only: never send an anonymized file to the SPF." />
+                                            <Button Content="Rules" Tag="&#xE713;" Style="{StaticResource ToolButton}" Command="{Binding DataContext.OpenRulesCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    ToolTip="Choose what is anonymized and how: keep, fixed value, random number, random text, fake valid value, remove" />
+                                        </StackPanel>
+                                    </Border>
+                                    <!-- Options d'export -->
+                                    <Border Style="{StaticResource ToolGroup}"
+                                            ToolTip="SPF (BOW 2.0): submission size will be limited (maximum not defined yet); for large files, send resources and fiches separately. A submission is rejected above 100 faulty fiches or 5 % (the lower of the two).">
+                                        <WrapPanel Margin="4,0">
+                                            <TextBlock Text="&#xE74E;" FontFamily="Segoe MDL2 Assets" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                            <CheckBox Content="Separate files" VerticalAlignment="Center" Margin="0,0,12,0"
+                                                      IsChecked="{Binding DataContext.ExportSeparateResources, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                      ToolTip="Resources and fiches in separate files — recommended by the SPF for large files: first a file with contacts, organisations and persons, then the fiches" />
+                                            <CheckBox Content="Skip fiches with errors" VerticalAlignment="Center" Margin="0,0,12,0"
+                                                      IsChecked="{Binding DataContext.ExportSkipInvalid, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                      ToolTip="Leaves out the fiches with errors, and the fiches whose beneficiary, debtor or contact has errors. The left-out fiches are listed in a -skipped.txt report next to the file." />
+                                            <TextBlock Text="Max / file" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                            <TextBox Text="{Binding DataContext.ExportMaxFiches, RelativeSource={RelativeSource AncestorType=Window}, UpdateSourceTrigger=LostFocus}" Width="70" Tag="no limit" Margin="0,0,12,0"
+                                                     ToolTip="Max fiches per file: splits the fiches into several files. Without separate resources, each file also contains the persons and debtor its fiches need." />
+                                            <TextBlock Text="Only first" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                            <TextBox Text="{Binding DataContext.ExportFicheLimit, RelativeSource={RelativeSource AncestorType=Window}, UpdateSourceTrigger=LostFocus}" Width="60" Tag="all"
+                                                     ToolTip="Test submission: only the first N fiches are exported, with the contact, debtor and beneficiaries they use. Empty = all fiches." />
+                                            <TextBlock Text="{Binding DataContext.ExportPlan, RelativeSource={RelativeSource AncestorType=Window}}" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="10,0,4,0" FontSize="11.5" />
+                                        </WrapPanel>
+                                    </Border>
+                                    <!-- Outils -->
+                                    <Border Style="{StaticResource ToolGroup}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Button Content="SPF errors" Tag="&#xE7BA;" Style="{StaticResource ToolButton}" Command="{Binding OpenSpfErrorsCommand}"
+                                                    ToolTip="Paste the error report sent back by the SPF (JSON or text): each problem is linked to its line, zone and source row, with what to fix" />
+                                            <Button Content="Validate file" Tag="&#xE73E;" Style="{StaticResource ToolButton}" Command="{Binding DataContext.ValidateFileCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    ToolTip="Check an existing .jsonl file (produced by this program or by payroll software)" />
+                                            <Button Content="Copy" Tag="&#xE8C8;" Style="{StaticResource ToolButton}" Command="{Binding CopyJsonlCommand}" ToolTip="Copy the .jsonl to the clipboard" />
+                                        </StackPanel>
+                                    </Border>
+                                </WrapPanel>
+                            </StackPanel>
                         </Border>
 
                         <!-- Messages globaux (configuration) -->
@@ -785,13 +813,13 @@
                             </Grid.ColumnDefinitions>
 
                             <DockPanel>
-                                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,8">
+                                <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,8">
                                     <TextBlock Text="Generated lines" Style="{StaticResource H2}" Margin="0,4,12,0" />
-                                    <ComboBox ItemsSource="{Binding FilterOptions}" SelectedItem="{Binding Filter}" Width="160" />
-                                    <TextBox Text="{Binding Search, UpdateSourceTrigger=PropertyChanged, Delay=250}" Width="260" Margin="10,0,0,0" Tag="🔍 Search a name, value, key, code…"
+                                    <ListBox Style="{StaticResource Segmented}" ItemsSource="{Binding FilterOptions}" SelectedItem="{Binding Filter}" Margin="0,0,10,4" />
+                                    <TextBox Text="{Binding Search, UpdateSourceTrigger=PropertyChanged, Delay=250}" Width="240" Margin="0,0,0,4" Tag="🔍 Search a name, value, key, code…"
                                              ToolTip="Shows the lines that contain the text (not case or accent sensitive). Several words: all must be in the line." />
-                                    <TextBlock Text="{Binding ShownCount}" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="10,0,0,0" />
-                                </StackPanel>
+                                    <TextBlock Text="{Binding ShownCount}" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="10,0,0,4" />
+                                </WrapPanel>
                                 <DataGrid ItemsSource="{Binding Lines}" SelectedItem="{Binding Selected}" AutoGenerateColumns="False" IsReadOnly="True" CanUserSortColumns="True">
                                     <DataGrid.Columns>
                                         <DataGridTemplateColumn Header="✓" Width="44" SortMemberPath="Severity" CanUserSort="True">
