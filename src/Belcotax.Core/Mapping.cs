@@ -759,10 +759,16 @@ public sealed class GenerationResult
     /// Seulement les fiches d'un déclarant (zone « d » = <paramref name="declarantKey"/>) et les ressources qu'elles
     /// référencent : un envoi au SPF ne contient qu'un déclarant.
     /// </summary>
-    public GenerationResult OnlyDeclarant(string declarantKey)
+    public GenerationResult OnlyDeclarant(string declarantKey) => OnlyDeclarant(new HashSet<string> { declarantKey }, declarantKey);
+
+    /// <summary>Déclarant donné par la ressource qui l'a produit (toutes ses clés, ex. ressource par ligne).</summary>
+    public GenerationResult OnlyDeclarantResource(Guid resourceId, string name) =>
+        OnlyDeclarant(Lines.Where(l => l.Kind != LineKind.Fiche && l.MappingId == resourceId && l.Key != null).Select(l => l.Key!).ToHashSet(), name);
+
+    public GenerationResult OnlyDeclarant(HashSet<string> declarantKeys, string label)
     {
         var fiches = Lines.Where(l => l.Kind == LineKind.Fiche).ToList();
-        var kept = fiches.Where(f => f.Json["d"]?.ToString() == declarantKey).ToHashSet();
+        var kept = fiches.Where(f => f.Json["d"]?.ToString() is string d && declarantKeys.Contains(d)).ToHashSet();
         if (kept.Count == fiches.Count) return this;
         var resources = Lines.Where(l => l.Kind != LineKind.Fiche).ToList();
         var byKey = resources.Where(r => r.Key != null).GroupBy(r => r.Key!).ToDictionary(g => g.Key, g => g.First());
@@ -774,7 +780,7 @@ public sealed class GenerationResult
         only.Lines.AddRange(Lines.Where(l => kept.Contains(l) || needed.Contains(l)));
         only.Errors.AddRange(Errors);
         only.Warnings.AddRange(Warnings);
-        only.Warnings.Add($"Export limited to declarant \"{declarantKey}\": {kept.Count} of {fiches.Count} fiches");
+        only.Warnings.Add($"Export limited to declarant \"{label}\": {kept.Count} of {fiches.Count} fiches");
         return only;
     }
 

@@ -767,6 +767,12 @@
                                             ToolTip="SPF (BOW 2.0): submission size will be limited (maximum not defined yet); for large files, send resources and fiches separately. A submission is rejected above 100 faulty fiches or 5 % (the lower of the two).">
                                         <WrapPanel Margin="4,0">
                                             <TextBlock Text="&#xE74E;" FontFamily="Segoe MDL2 Assets" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                            <StackPanel Orientation="Horizontal" Visibility="{Binding DataContext.ExportSourceIsExcel, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}">
+                                                <TextBlock Text="Sheet" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                                <ComboBox ItemsSource="{Binding DataContext.ExportSource.Sheets, RelativeSource={RelativeSource AncestorType=Window}}" SelectedItem="{Binding DataContext.ExportSheet, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                          MinWidth="130" MaxWidth="240" Margin="0,0,12,0"
+                                                          ToolTip="Excel sheet read by the fiches. Changing it reloads the source and generates again (e.g. one sheet per company)." />
+                                            </StackPanel>
                                             <TextBlock Text="Declarant" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="0,0,6,0" />
                                             <ComboBox ItemsSource="{Binding DataContext.ExportDeclarantOptions, RelativeSource={RelativeSource AncestorType=Window}}" SelectedValuePath="Value" DisplayMemberPath="Label"
                                                       SelectedValue="{Binding DataContext.ExportDeclarant, RelativeSource={RelativeSource AncestorType=Window}}" MinWidth="200" MaxWidth="320" Margin="0,0,12,0"

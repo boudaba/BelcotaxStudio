@@ -139,7 +139,13 @@ Console.WriteLine($"Export : {File.Exists(dlg.NextSave)} ({File.ReadAllLines(dlg
           && !only1.Lines.Contains(org2) && only1.FicheCount == r0.FicheCount,
           $"déclarants : {string.Join(" | ", decl.Select(d => $"{d.Name} ({d.Fiches})"))} ; export DEBTOR-2 = {only2.Lines.Count} lignes");
     vm.GenerateCommand.Execute(null); vm.WhenIdle().Wait();
-    Check(vm.ExportDeclarantOptions.Count == 2 && vm.ExportDeclarant == "" && vm.ExportPlan.StartsWith("Export"), $"liste des déclarants à l'export : {string.Join(" | ", vm.ExportDeclarantOptions.Select(o => o.Label))}");
+    var orgCount = vm.Resources.Count(r => r.Kind == LineKind.Organisation);
+    Check(vm.ExportDeclarantOptions.Count == orgCount + 1 && vm.ExportDeclarant == "" && vm.ExportPlan.StartsWith("Export"),
+          $"liste des déclarants à l'export = toutes les organisations ({orgCount}) : {string.Join(" | ", vm.ExportDeclarantOptions.Select(o => o.Label))}");
+    var orgR = vm.Resources.First(r => r.Kind == LineKind.Organisation);
+    vm.ExportDeclarant = orgR.Model.Id.ToString();
+    Check(vm.ExportPlan.StartsWith("Export"), "déclarant choisi : " + vm.ExportPlan);
+    vm.ExportDeclarant = "";
 }
 
 // Règle SPF 281.50 : 2065 = 0 si et seulement si 2031 = 1
