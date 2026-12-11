@@ -295,6 +295,9 @@ Console.WriteLine("\n== Anonymisation ==");
         zB.Condition = "{" + col + "} = " + cv.ToUpperInvariant() + "|zzz"; var colOn = !zB.IsConditionOff && fi.PreviewJson.Contains("\"ok\"");
         zB.Condition = "{" + col + "} empty or [" + zA.Field.Code + "] = 0"; var orOn = !zB.IsConditionOff;
         zB.Condition = "{" + col + "} not empty and [" + zA.Field.Code + "] = 1"; var andOff = zB.IsConditionOff;
+        zA.Value = "1"; zB.Condition = $"[{zA.Field.Code}] * 2 + 3 = 5"; var calcOn = !zB.IsConditionOff;
+        zB.Condition = $"[{zA.Field.Code}] * 2 + 3 > 5"; var calcOff = zB.IsConditionOff;
+        Check(calcOn && calcOff, $"condition avec calcul : [{zA.Field.Code}] * 2 + 3 = 5 ({calcOn}), > 5 ({calcOff})");
         zB.Condition = "n'importe quoi ?"; var badSyn = zB.HasPreviewError;
         Check(on && off && colOn && orOn && andOff && badSyn,
               $"condition d'activation : [{zA.Field.Code}] = 1 ({on}/{off}), colonne ({colOn}), or ({orOn}), and ({andOff}), syntaxe ({badSyn})");

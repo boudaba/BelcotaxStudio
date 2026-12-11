@@ -994,7 +994,7 @@ public sealed class Generator
     // ---------- Conditions d'activation d'une zone ----------
 
     private static readonly Regex ConditionClause = new(
-        @"^\s*(?<l>\{[^{}]+\}|\[[^\[\]]+\]|[^\s=!<>]+)\s*(?:(?<op>!=|<>|>=|<=|=|>|<|\bnot\s+contains\b|\bcontains\b|\bstarts\s+with\b)\s*(?<r>.*?)|(?<op>\bis\s+not\s+empty\b|\bis\s+empty\b|\bnot\s+empty\b|\bempty\b))\s*$",
+        @"^\s*(?<l>(?:\{[^{}]+\}|\[[^\[\]]+\]|[^\s=!<>+*/()-]+|\d+(?:[.,]\d+)?)(?:\s*[-+*/]\s*(?:\{[^{}]+\}|\[[^\[\]]+\]|[^\s=!<>+*/()-]+|\d+(?:[.,]\d+)?))*)\s*(?:(?<op>!=|<>|>=|<=|=|>|<|\bnot\s+contains\b|\bcontains\b|\bstarts\s+with\b)\s*(?<r>.*?)|(?<op>\bis\s+not\s+empty\b|\bis\s+empty\b|\bnot\s+empty\b|\bempty\b))\s*$",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     /// <summary>
@@ -1017,13 +1017,51 @@ public sealed class Generator
             {
                 var mt = ConditionClause.Match(clause);
                 if (!mt.Success) { error = $"cannot read \"{clause.Trim()}\" (e.g. [2032] = 1, {{H}} = Y, {{Status}} empty)"; return false; }
-                var left = ConditionValue(mt.Groups["l"].Value.Trim(), m, ctx, out var e);
+                var left = ConditionExpression(mt.Groups["l"].Value.Trim(), m, ctx, out var e);
                 if (e != null) { error = e; return false; }
                 if (!Compare(left, Regex.Replace(mt.Groups["op"].Value.Trim().ToLowerInvariant(), @"\s+", " "), mt.Groups["r"].Value.Trim().Trim('"', '\''))) { all = false; break; }
             }
             if (all) return true;
         }
         return false;
+    }
+
+    private static readonly Regex ExprToken = new(@"\{[^{}]+\}|\[[^\[\]]+\]|[-+*/]|[^\s+*/-]+", RegexOptions.Compiled);
+
+    /// <summary>
+    /// Opérande seul, ou calcul : « [2060] + [2061] + [2065] », « {Brut} * 2 + [2065] » (* et / avant + et −).
+    /// Une valeur vide ou absente compte pour 0 dans un calcul.
+    /// </summary>
+    private string ConditionExpression(string expr, TargetMapping m, RowContext ctx, out string? error)
+    {
+        error = null;
+        var tokens = ExprToken.Matches(expr).Select(x => x.Value).ToList();
+        if (tokens.Count <= 1) return ConditionValue(expr, m, ctx, out error);
+        decimal Operand(string t, out string? err)
+        {
+            err = null;
+            if (ValueConverter.ParseNumber(t) is decimal lit && !t.StartsWith('{') && !t.StartsWith('[') && t.All(c => char.IsDigit(c) || c is '.' or ',')) return lit;
+            var v = ConditionValue(t, m, ctx, out err);
+            if (string.IsNullOrWhiteSpace(v)) return 0m;
+            if (ValueConverter.ParseNumber(v) is decimal d) return d;
+            err = $"\"{t}\" = \"{v}\" is not a number";
+            return 0m;
+        }
+        // Termes (* /), puis somme (+ −)
+        decimal total = 0m, term = 0m; var addSign = 1; var mulOp = '\0'; var expectOperand = true;
+        foreach (var t in tokens)
+        {
+            if (!expectOperand && t is "+" or "-") { total += addSign * term; addSign = t == "+" ? 1 : -1; mulOp = '\0'; expectOperand = true; continue; }
+            if (!expectOperand && t is "*" or "/") { mulOp = t[0]; expectOperand = true; continue; }
+            if (!expectOperand) { error = $"operator expected before \"{t}\""; return ""; }
+            var v = Operand(t, out var err);
+            if (err != null) { error = err; return ""; }
+            term = mulOp switch { '*' => term * v, '/' => v == 0 ? 0 : term / v, _ => v };
+            expectOperand = false;
+        }
+        if (expectOperand) { error = "the calculation ends with an operator"; return ""; }
+        total += addSign * term;
+        return total.ToString(CultureInfo.InvariantCulture);
     }
 
     private string ConditionValue(string token, TargetMapping m, RowContext ctx, out string? error)

@@ -280,6 +280,7 @@
                                                         <Run Text="{}{H} = Y|O|1  —  one of several values" /><LineBreak />
                                                         <Run Text="Operators: = != &gt; &lt; &gt;= &lt;= contains, not contains, starts with, empty, not empty" /><LineBreak />
                                                         <Run Text="Combine with and / or:  [2060] &gt; 0 and {Type} != retired" /><LineBreak />
+                                                        <Run Text="Calculations: [2060] + [2061] + [2065] = 0,  {Gross} * 2 &gt; 0  (empty = 0)" /><LineBreak />
                                                         <Run Text="Empty = always." /></TextBlock>
                                                 </TextBox.ToolTip>
                                             </TextBox>
