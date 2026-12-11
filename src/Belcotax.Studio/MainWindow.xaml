@@ -1338,7 +1338,7 @@
                     </DockPanel>
                     <TextBlock Grid.Row="1" Style="{StaticResource Dim}" FontSize="12" Margin="0,4,0,8" TextWrapping="Wrap"
                                Text="Paste the error report of Belcotax-on-web (JSON, JSON Lines or plain text). Each problem is linked to the line of the last generation (by key « k » or line number), to the zone and to the source row, with what to fix. Generate the same file first so the lines match." />
-                    <TextBox Grid.Row="2" Text="{Binding SpfErrorText, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource CodeBox}" Tag="Paste the SPF report here…"
+                    <TextBox Grid.Row="2" Text="{Binding SpfErrorText, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource CodeBox}" IsReadOnly="False" AcceptsTab="True" Tag="Paste the SPF report here… (Ctrl+V)"
                              AcceptsReturn="True" TextWrapping="NoWrap" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" />
                     <WrapPanel Grid.Row="3" Margin="0,10,0,8">
                         <Button Content="Analyse" Tag="&#xE721;" Style="{StaticResource ToolButton}" Command="{Binding AnalyzeSpfErrorsCommand}" />
