@@ -737,6 +737,47 @@ public sealed class GenerationResult
         return valid;
     }
 
+    /// <summary>Déclarants (zone « d » des fiches) : clé, nom lisible, nombre de fiches.</summary>
+    public List<(string Key, string Name, int Fiches)> Declarants()
+    {
+        var byKey = Lines.Where(l => l.Kind != LineKind.Fiche && l.Key != null).GroupBy(l => l.Key!).ToDictionary(g => g.Key, g => g.First());
+        return Lines.Where(l => l.Kind == LineKind.Fiche && l.Json["d"] is JsonValue)
+            .GroupBy(l => l.Json["d"]!.ToString())
+            .Select(g => (g.Key, byKey.TryGetValue(g.Key, out var r) ? DisplayName(r.Json) ?? g.Key : g.Key, g.Count()))
+            .ToList();
+    }
+
+    private static string? DisplayName(JsonObject o)
+    {
+        static string? Txt(JsonNode? n) => n is JsonArray a ? string.Join(" ", a.Select(x => x?.ToString())) : n?.ToString();
+        if (o["n"] is JsonObject names) return names.Select(kv => kv.Value?.ToString()).FirstOrDefault(v => !string.IsNullOrWhiteSpace(v));
+        var person = $"{Txt(o["fn"])} {Txt(o["ln"])}".Trim();
+        return person.Length > 0 ? person : null;
+    }
+
+    /// <summary>
+    /// Seulement les fiches d'un déclarant (zone « d » = <paramref name="declarantKey"/>) et les ressources qu'elles
+    /// référencent : un envoi au SPF ne contient qu'un déclarant.
+    /// </summary>
+    public GenerationResult OnlyDeclarant(string declarantKey)
+    {
+        var fiches = Lines.Where(l => l.Kind == LineKind.Fiche).ToList();
+        var kept = fiches.Where(f => f.Json["d"]?.ToString() == declarantKey).ToHashSet();
+        if (kept.Count == fiches.Count) return this;
+        var resources = Lines.Where(l => l.Kind != LineKind.Fiche).ToList();
+        var byKey = resources.Where(r => r.Key != null).GroupBy(r => r.Key!).ToDictionary(g => g.Key, g => g.First());
+        var needed = new HashSet<GeneratedLine>();
+        foreach (var f in kept)
+            foreach (var v in StringValues(f.Json))
+                if (byKey.TryGetValue(v, out var r)) needed.Add(r);
+        var only = new GenerationResult { Anonymized = Anonymized };
+        only.Lines.AddRange(Lines.Where(l => kept.Contains(l) || needed.Contains(l)));
+        only.Errors.AddRange(Errors);
+        only.Warnings.AddRange(Warnings);
+        only.Warnings.Add($"Export limited to declarant \"{declarantKey}\": {kept.Count} of {fiches.Count} fiches");
+        return only;
+    }
+
     public GenerationResult Limit(int count)
     {
         var fiches = Lines.Where(l => l.Kind == LineKind.Fiche).ToList();

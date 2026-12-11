@@ -767,6 +767,10 @@
                                             ToolTip="SPF (BOW 2.0): submission size will be limited (maximum not defined yet); for large files, send resources and fiches separately. A submission is rejected above 100 faulty fiches or 5 % (the lower of the two).">
                                         <WrapPanel Margin="4,0">
                                             <TextBlock Text="&#xE74E;" FontFamily="Segoe MDL2 Assets" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                            <TextBlock Text="Declarant" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                            <ComboBox ItemsSource="{Binding DataContext.ExportDeclarantOptions, RelativeSource={RelativeSource AncestorType=Window}}" SelectedValuePath="Value" DisplayMemberPath="Label"
+                                                      SelectedValue="{Binding DataContext.ExportDeclarant, RelativeSource={RelativeSource AncestorType=Window}}" MinWidth="200" MaxWidth="320" Margin="0,0,12,0"
+                                                      ToolTip="Only the fiches of this declarant (zone d: the debtor organisation) are exported, with the resources they use. The SPF accepts only one declarant per submission: export one file per declarant." />
                                             <CheckBox Content="Separate files" VerticalAlignment="Center" Margin="0,0,12,0"
                                                       IsChecked="{Binding DataContext.ExportSeparateResources, RelativeSource={RelativeSource AncestorType=Window}}"
                                                       ToolTip="Resources and fiches in separate files — recommended by the SPF for large files: first a file with contacts, organisations and persons, then the fiches" />

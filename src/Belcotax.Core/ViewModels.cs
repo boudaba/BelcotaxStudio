@@ -3183,6 +3183,34 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
         set { if (_settings.ExportSkipInvalid == value) return; _settings.ExportSkipInvalid = value; _settings.Save(); OnPropertyChanged(); OnPropertyChanged(nameof(ExportPlan)); }
     }
 
+    // ---------- Déclarant exporté (un seul déclarant par envoi au SPF) ----------
+
+    public const string AllDeclarants = "";
+    private string _exportDeclarant = AllDeclarants;
+    public ObservableCollection<Option<string>> ExportDeclarantOptions { get; } = new();
+    /// <summary>Clé du déclarant (zone « d ») dont on exporte les fiches ; vide = tous.</summary>
+    public string ExportDeclarant
+    {
+        get => _exportDeclarant;
+        set { if (SetProperty(ref _exportDeclarant, value ?? AllDeclarants)) OnPropertyChanged(nameof(ExportPlan)); }
+    }
+    public bool HasSeveralDeclarants => ExportDeclarantOptions.Count > 2;
+
+    private void RefreshDeclarants()
+    {
+        var list = Preview.Result?.Declarants() ?? new();
+        var keep = _exportDeclarant;
+        ExportDeclarantOptions.Clear();
+        ExportDeclarantOptions.Add(new Option<string>(AllDeclarants, list.Count > 1 ? $"All declarants ({list.Count}) ⚠" : "All"));
+        foreach (var d in list) ExportDeclarantOptions.Add(new Option<string>(d.Key, $"{d.Name} — {d.Fiches} fiche(s)"));
+        // Plusieurs déclarants : le premier est proposé (le SPF n'en accepte qu'un par envoi)
+        _exportDeclarant = list.Any(d => d.Key == keep) ? keep : list.Count > 1 ? list[0].Key : AllDeclarants;
+        OnPropertyChanged(nameof(ExportDeclarant));
+        OnPropertyChanged(nameof(HasSeveralDeclarants));
+    }
+
+    private GenerationResult ForDeclarant(GenerationResult r) => _exportDeclarant.Length > 0 ? r.OnlyDeclarant(_exportDeclarant) : r;
+
     /// <summary>Exporter seulement les N premières fiches (texte vide = toutes).</summary>
     public string ExportFicheLimit
     {
@@ -3203,6 +3231,7 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
         {
             var r = Preview.Result;
             if (r is null || r.Lines.Count == 0) return "";
+            r = ForDeclarant(r);
             var skippedInfo = "";
             if (_settings.ExportSkipInvalid)
             {
@@ -3268,11 +3297,19 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
         if (done is null) return null;
         Preview.Show(done.Result, done.Text);
         Status = done.Result.Verdict;
+        RefreshDeclarants();
         OnPropertyChanged(nameof(ExportPlan));
         return done.Result;
     }
 
     private sealed record GeneratedPreview(GenerationResult Result, string Text);
+
+    private static string SafeFileName(string s)
+    {
+        var bad = Path.GetInvalidFileNameChars().Concat(new[] { ' ', '/', '\\' }).ToHashSet();
+        var t = new string(s.Select(c => bad.Contains(c) ? '-' : c).ToArray()).Trim('-');
+        return t.Length > 40 ? t[..40] : t;
+    }
 
     private async Task WhenSourcesLoaded()
     {
@@ -3310,6 +3347,12 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
         var result = await GenerateAsync();
         if (result is null || _format is null) return;
         if (result.Lines.Count == 0) { Dialogs.Error("Nothing to export: " + result.Verdict); return; }
+        // Un seul déclarant par envoi
+        var declarants = result.Declarants();
+        if (_exportDeclarant.Length == 0 && declarants.Count > 1 &&
+            !Dialogs.Confirm($"The fiches have {declarants.Count} different declarants ({string.Join(", ", declarants.Select(d => d.Name))}).\n\nThe SPF accepts only one declarant per submission: choose one in « Declarant » next to the export options.\n\nExport all of them in one file anyway?")) return;
+        var declarantName = declarants.FirstOrDefault(d => d.Key == _exportDeclarant).Name;
+        result = ForDeclarant(result);
         // Fiches en erreur écartées : le reste part, la liste des écartées va dans un rapport
         var skipped = new List<(GeneratedLine Fiche, string Reason)>();
         if (ExportSkipInvalid)
@@ -3321,7 +3364,7 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
         if (result.Anonymized && !Dialogs.Confirm("Anonymization is on: persons and contacts contain fictitious data.\n\n" +
                                                   "This file is for tests or sharing only — do not send it to the SPF.\n\nExport the anonymized file?")) return;
         var path = Dialogs.SaveFile("Export the Belcotax file", "JSON Lines (*.jsonl)|*.jsonl",
-                                    $"belcotax-{_format.Title}-{DateTime.Now:yyyyMMdd-HHmm}{(result.Anonymized ? "-anonymized" : "")}.jsonl");
+                                    $"belcotax-{_format.Title}{(declarantName is { Length: > 0 } ? "-" + SafeFileName(declarantName) : "")}-{DateTime.Now:yyyyMMdd-HHmm}{(result.Anonymized ? "-anonymized" : "")}.jsonl");
         if (path is null) return;
         // Envoi de test : seulement les N premières fiches et leurs ressources
         if (_settings.ExportFicheLimit is int limit && result.FicheCount > limit) result = result.Limit(limit);

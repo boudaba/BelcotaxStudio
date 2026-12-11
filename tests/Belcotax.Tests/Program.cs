@@ -124,6 +124,24 @@ dlg.NextSave = Path.Combine(outDir, "export.jsonl");
 vm.ExportCommand.Execute(null); vm.WhenIdle().Wait();
 Console.WriteLine($"Export : {File.Exists(dlg.NextSave)} ({File.ReadAllLines(dlg.NextSave).Length} lignes) — {dlg.LastInfo?.Split('\n')[0]}");
 
+// Un déclarant par envoi : choix du déclarant à l'export
+{
+    var r0 = vm.Preview.Result!;
+    var fake = new GenerationResult();
+    foreach (var l in r0.Lines) fake.Lines.Add(l);
+    var org2 = new GeneratedLine { Json = JsonNode.Parse("""{"$s":"urn:r:d:o:1","k":"DEBTOR-2","n":{"fr":"Autre SA"}}""")!.AsObject(), Kind = LineKind.Organisation, Title = "Organisation" };
+    var f2 = (JsonObject)r0.Lines.First(l => l.Kind == LineKind.Fiche).Json.DeepClone(); f2["d"] = "DEBTOR-2"; f2["k"] = "F-OTHER";
+    fake.Lines.Insert(0, org2); fake.Lines.Add(new GeneratedLine { Json = f2, Kind = LineKind.Fiche, Title = "281.10" });
+    var decl = fake.Declarants();
+    var only2 = fake.OnlyDeclarant("DEBTOR-2");
+    var only1 = fake.OnlyDeclarant(decl.First(d => d.Key != "DEBTOR-2").Key);
+    Check(decl.Count == 2 && decl.Any(d => d.Name == "Autre SA" && d.Fiches == 1) && only2.FicheCount == 1 && only2.Lines.Contains(org2)
+          && !only1.Lines.Contains(org2) && only1.FicheCount == r0.FicheCount,
+          $"déclarants : {string.Join(" | ", decl.Select(d => $"{d.Name} ({d.Fiches})"))} ; export DEBTOR-2 = {only2.Lines.Count} lignes");
+    vm.GenerateCommand.Execute(null); vm.WhenIdle().Wait();
+    Check(vm.ExportDeclarantOptions.Count == 2 && vm.ExportDeclarant == "" && vm.ExportPlan.StartsWith("Export"), $"liste des déclarants à l'export : {string.Join(" | ", vm.ExportDeclarantOptions.Select(o => o.Label))}");
+}
+
 // Règle SPF 281.50 : 2065 = 0 si et seulement si 2031 = 1
 {
     List<string> Run(string json) { var errs = new List<string>(); Bow2.CheckBusinessRules(new Line { No = 1, Json = JsonNode.Parse(json)!.AsObject() }, (_, m) => errs.Add(m)); return errs; }
