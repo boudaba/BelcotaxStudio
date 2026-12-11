@@ -978,6 +978,8 @@ public sealed class Generator
 
     /// <summary>Anonymisation active : données personnelles remplacées par des valeurs fictives (null = désactivée).</summary>
     public Anonymizer? Anonymizer { get; set; }
+    /// <summary>Ressource qui remplace le bénéficiaire (zone « b ») de toutes les fiches (choix fait à l'export) ; null = le mapping.</summary>
+    public Guid? BeneficiaryOverride { get; set; }
 
     /// <summary>Annuaire (🏢 Directory = bibliothèque partagée) pour le mode « Directory (per row) ».</summary>
     public IReadOnlyList<ResourceMapping> Directory { get; set; } = Array.Empty<ResourceMapping>();
@@ -1336,7 +1338,10 @@ public sealed class Generator
 
         foreach (var field in ts.Fields)
         {
-            if (!m.Fields.TryGetValue(field.Path, out var fm) || !fm.IsUsed) continue;
+            FieldMapping? fm;
+            if (field.Path == "b" && BeneficiaryOverride is Guid bo && m is not ResourceMapping && field.IsReference)
+                fm = new FieldMapping { Mode = MappingMode.Resource, ResourceId = bo };
+            else if (!m.Fields.TryGetValue(field.Path, out fm) || !fm.IsUsed) continue;
             var label = Label(field);
             if (!ConditionHolds(fm, m, ctx, out var condError))
             {

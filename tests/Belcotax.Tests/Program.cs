@@ -141,11 +141,15 @@ Console.WriteLine($"Export : {File.Exists(dlg.NextSave)} ({File.ReadAllLines(dlg
     vm.GenerateCommand.Execute(null); vm.WhenIdle().Wait();
     var orgCount = vm.Resources.Count(r => r.Kind == LineKind.Organisation);
     Check(vm.ExportDeclarantOptions.Count == orgCount + 1 && vm.ExportDeclarant == "" && vm.ExportPlan.StartsWith("Export"),
-          $"liste des déclarants à l'export = toutes les organisations ({orgCount}) : {string.Join(" | ", vm.ExportDeclarantOptions.Select(o => o.Label))}");
+          $"liste des organisations à l'export = toutes les ressources Organisation ({orgCount}) : {string.Join(" | ", vm.ExportDeclarantOptions.Select(o => o.Label))}");
     var orgR = vm.Resources.First(r => r.Kind == LineKind.Organisation);
-    vm.ExportDeclarant = orgR.Model.Id.ToString();
-    Check(vm.ExportPlan.StartsWith("Export"), "déclarant choisi : " + vm.ExportPlan);
-    vm.ExportDeclarant = "";
+    vm.ExportDeclarant = orgR.Model.Id.ToString(); vm.WhenIdle().Wait();
+    var rb = vm.Preview.Result!;
+    var orgKey = rb.Lines.First(l => l.MappingId == orgR.Model.Id).Key;
+    Check(rb.Lines.Where(l => l.Kind == LineKind.Fiche).All(f => f.Json["b"]?.ToString() == orgKey) && !rb.Lines.Any(l => l.Kind == LineKind.Person),
+          $"organisation choisie à l'export = bénéficiaire b de toutes les fiches ({orgKey}), personnes plus exportées");
+    vm.ExportDeclarant = ""; vm.WhenIdle().Wait();
+    Check(vm.Preview.Result!.Lines.Any(l => l.Kind == LineKind.Person), "« As mapped » : b selon le mapping");
 }
 
 // Règle SPF 281.50 : 2065 = 0 si et seulement si 2031 = 1

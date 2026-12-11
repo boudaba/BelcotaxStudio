@@ -3195,7 +3195,12 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
     public string ExportDeclarant
     {
         get => _exportDeclarant;
-        set { if (SetProperty(ref _exportDeclarant, value ?? AllDeclarants)) OnPropertyChanged(nameof(ExportPlan)); }
+        set
+        {
+            if (!SetProperty(ref _exportDeclarant, value ?? AllDeclarants) || _refreshingDeclarants) return;
+            OnPropertyChanged(nameof(ExportPlan));
+            if (Preview.Result != null) GenerateCommand.Execute(null); // b remplacé : on régénère
+        }
     }
     public bool HasSeveralDeclarants => ExportDeclarantOptions.Count > 2;
 
@@ -3203,21 +3208,26 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
     /// Toutes les ressources Organisation de l'attestation (partagées ou non) ; vide = tous les déclarants.
     /// Une ressource « par ligne » compte pour toutes les clés qu'elle produit.
     /// </summary>
+    private bool _refreshingDeclarants;
+
     private void RefreshDeclarants()
+    {
+        _refreshingDeclarants = true;
+        try { RefreshDeclarantsCore(); } finally { _refreshingDeclarants = false; }
+    }
+
+    private void RefreshDeclarantsCore()
     {
         var orgs = Resources.Where(r => r.Kind == LineKind.Organisation).ToList();
         var used = Preview.Result?.Declarants() ?? new();
         var keep = _exportDeclarant;
         ExportDeclarantOptions.Clear();
-        ExportDeclarantOptions.Add(new Option<string>(AllDeclarants, used.Count > 1 ? $"All declarants ({used.Count}) ⚠" : "All"));
+        ExportDeclarantOptions.Add(new Option<string>(AllDeclarants, "As mapped (zone b of each fiche)"));
         foreach (var o in orgs)
         {
-            var keys = Preview.Result?.Lines.Where(l => l.MappingId == o.Model.Id && l.Key != null).Select(l => l.Key!).ToHashSet() ?? new();
-            var n = used.Where(d => keys.Contains(d.Key)).Sum(d => d.Fiches);
-            ExportDeclarantOptions.Add(new Option<string>(o.Model.Id.ToString(), Preview.Result is null ? o.Name : $"{o.Name} — {n} fiche(s)"));
+            ExportDeclarantOptions.Add(new Option<string>(o.Model.Id.ToString(), o.Name));
         }
-        _exportDeclarant = ExportDeclarantOptions.Any(x => x.Value == keep) ? keep
-            : used.Count > 1 && ExportDeclarantOptions.Count > 1 ? ExportDeclarantOptions[1].Value : AllDeclarants;
+        _exportDeclarant = ExportDeclarantOptions.Any(x => x.Value == keep) ? keep : AllDeclarants;
         OnPropertyChanged(nameof(ExportDeclarant));
         OnPropertyChanged(nameof(HasSeveralDeclarants));
         OnPropertyChanged(nameof(ExportPlan));
@@ -3225,7 +3235,7 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
 
     private MappingViewModel? DeclarantResource => Guid.TryParse(_exportDeclarant, out var id) ? Resources.FirstOrDefault(r => r.Model.Id == id) : null;
 
-    private GenerationResult ForDeclarant(GenerationResult r) => DeclarantResource is { } o ? r.OnlyDeclarantResource(o.Model.Id, o.Name) : r;
+    private static GenerationResult ForDeclarant(GenerationResult r) => r; // l'organisation choisie remplace « b » dès la génération
 
     // ---------- Feuille Excel de la source des fiches (choisie depuis l'écran d'export) ----------
 
@@ -3340,6 +3350,7 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
         await WhenSourcesLoaded();
         var gen = CreateGenerator();
         if (gen is null || _format is null) return null;
+        gen.BeneficiaryOverride = DeclarantResource?.Model.Id; // organisation choisie à l'export = bénéficiaire (b) de toutes les fiches
         var (useRegistry, registry) = (_settings.RegistryEnabled, Registry);
         var done = await RunBusyAsync("Generating the file", p =>
         {
@@ -3404,8 +3415,8 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
         if (result.Lines.Count == 0) { Dialogs.Error("Nothing to export: " + result.Verdict); return; }
         // Un seul déclarant par envoi
         var declarants = result.Declarants();
-        if (DeclarantResource is null && declarants.Count > 1 &&
-            !Dialogs.Confirm($"The fiches have {declarants.Count} different declarants ({string.Join(", ", declarants.Select(d => d.Name))}).\n\nThe SPF accepts only one declarant per submission: choose one in « Declarant » next to the export options.\n\nExport all of them in one file anyway?")) return;
+        if (declarants.Count > 1 &&
+            !Dialogs.Confirm($"The fiches have {declarants.Count} different declarants ({string.Join(", ", declarants.Select(d => d.Name))}).\n\nThe SPF accepts only one declarant per submission.\n\nExport all of them in one file anyway?")) return;
         var declarantName = DeclarantResource?.Name;
         result = ForDeclarant(result);
         // Fiches en erreur écartées : le reste part, la liste des écartées va dans un rapport
