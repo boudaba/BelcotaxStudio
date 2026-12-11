@@ -3222,7 +3222,7 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
         var used = Preview.Result?.Declarants() ?? new();
         var keep = _exportDeclarant;
         ExportDeclarantOptions.Clear();
-        ExportDeclarantOptions.Add(new Option<string>(AllDeclarants, "As mapped (zone b of each fiche)"));
+        ExportDeclarantOptions.Add(new Option<string>(AllDeclarants, "As mapped"));
         foreach (var o in orgs)
         {
             ExportDeclarantOptions.Add(new Option<string>(o.Model.Id.ToString(), o.Name));
@@ -3350,7 +3350,7 @@ public sealed class MainViewModel : ObservableObject, IBusyRunner
         await WhenSourcesLoaded();
         var gen = CreateGenerator();
         if (gen is null || _format is null) return null;
-        gen.BeneficiaryOverride = DeclarantResource?.Model.Id; // organisation choisie à l'export = bénéficiaire (b) de toutes les fiches
+        gen.BeneficiaryOverride = DeclarantResource?.Model.Id; // organisation choisie à l'export : remplace l'organisation du mapping
         var (useRegistry, registry) = (_settings.RegistryEnabled, Registry);
         var done = await RunBusyAsync("Generating the file", p =>
         {

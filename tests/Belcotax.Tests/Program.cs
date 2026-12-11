@@ -143,13 +143,18 @@ Console.WriteLine($"Export : {File.Exists(dlg.NextSave)} ({File.ReadAllLines(dlg
     Check(vm.ExportDeclarantOptions.Count == orgCount + 1 && vm.ExportDeclarant == "" && vm.ExportPlan.StartsWith("Export"),
           $"liste des organisations à l'export = toutes les ressources Organisation ({orgCount}) : {string.Join(" | ", vm.ExportDeclarantOptions.Select(o => o.Label))}");
     var orgR = vm.Resources.First(r => r.Kind == LineKind.Organisation);
-    vm.ExportDeclarant = orgR.Model.Id.ToString(); vm.WhenIdle().Wait();
+    // Deuxième organisation : choisie à l'export, elle remplace celle du mapping (d) → une seule organisation dans le fichier
+    vm.AddResourceCommand.Execute("organisation"); var orgX = vm.Resources.Last(r => r.Kind == LineKind.Organisation);
+    foreach (var f in orgX.AllFields.Where(f => f.Field.Required || f.Path is "k" or "n.fr")) { f.Mode = MappingMode.Constant; f.Value = f.Path switch { "k" => "ORG-2", "n.fr" => "Autre SA", "i.cbein" => "0403123486", "a.l" => "BE", _ => "1000" }; }
+    vm.ExportDeclarant = orgX.Model.Id.ToString(); vm.WhenIdle().Wait();
     var rb = vm.Preview.Result!;
-    var orgKey = rb.Lines.First(l => l.MappingId == orgR.Model.Id).Key;
-    Check(rb.Lines.Where(l => l.Kind == LineKind.Fiche).All(f => f.Json["b"]?.ToString() == orgKey) && !rb.Lines.Any(l => l.Kind == LineKind.Person),
-          $"organisation choisie à l'export = bénéficiaire b de toutes les fiches ({orgKey}), personnes plus exportées");
+    var orgs = rb.Lines.Where(l => l.Kind == LineKind.Organisation).ToList();
+    Check(orgs.Count == 1 && orgs[0].Key == "ORG-2" && rb.Lines.Where(l => l.Kind == LineKind.Fiche).All(f => f.Json["d"]?.ToString() == "ORG-2")
+          && rb.Lines.Any(l => l.Kind == LineKind.Person),
+          $"organisation choisie à l'export : remplace celle du mapping (d = ORG-2), une seule organisation dans le fichier ({orgs.Count}), bénéficiaires inchangés");
     vm.ExportDeclarant = ""; vm.WhenIdle().Wait();
-    Check(vm.Preview.Result!.Lines.Any(l => l.Kind == LineKind.Person), "« As mapped » : b selon le mapping");
+    Check(vm.Preview.Result!.Lines.Where(l => l.Kind == LineKind.Fiche).All(f => f.Json["d"]?.ToString() == "DEBTOR-1"), "« As mapped » : d selon le mapping");
+    vm.RemoveResourceCommand.Execute(orgX);
 }
 
 // Règle SPF 281.50 : 2065 = 0 si et seulement si 2031 = 1

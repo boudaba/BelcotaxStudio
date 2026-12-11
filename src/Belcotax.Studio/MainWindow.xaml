@@ -773,10 +773,10 @@
                                                           MinWidth="130" MaxWidth="240" Margin="0,0,12,0"
                                                           ToolTip="Excel sheet read by the fiches. Changing it reloads the source and generates again (e.g. one sheet per company)." />
                                             </StackPanel>
-                                            <TextBlock Text="Beneficiary (b)" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                            <TextBlock Text="Organisation" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="0,0,6,0" />
                                             <ComboBox ItemsSource="{Binding DataContext.ExportDeclarantOptions, RelativeSource={RelativeSource AncestorType=Window}}" SelectedValuePath="Value" DisplayMemberPath="Label"
                                                       SelectedValue="{Binding DataContext.ExportDeclarant, RelativeSource={RelativeSource AncestorType=Window}}" MinWidth="200" MaxWidth="320" Margin="0,0,12,0"
-                                                      ToolTip="Organisation used as beneficiary (zone b) of every fiche, instead of the one chosen in the mapping. The file is generated again and its name gets the organisation's title. « As mapped » = keep the mapping." />
+                                                      ToolTip="Organisation of the file: it replaces, in every fiche, the organisation chosen in the mapping (usually the declarant d), so the file contains only this one. The file is generated again and its name gets the organisation's title. « As mapped » = keep the mapping." />
                                             <CheckBox Content="Separate files" VerticalAlignment="Center" Margin="0,0,12,0"
                                                       IsChecked="{Binding DataContext.ExportSeparateResources, RelativeSource={RelativeSource AncestorType=Window}}"
                                                       ToolTip="Resources and fiches in separate files — recommended by the SPF for large files: first a file with contacts, organisations and persons, then the fiches" />

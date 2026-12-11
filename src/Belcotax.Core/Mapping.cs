@@ -978,7 +978,11 @@ public sealed class Generator
 
     /// <summary>Anonymisation active : données personnelles remplacées par des valeurs fictives (null = désactivée).</summary>
     public Anonymizer? Anonymizer { get; set; }
-    /// <summary>Ressource qui remplace le bénéficiaire (zone « b ») de toutes les fiches (choix fait à l'export) ; null = le mapping.</summary>
+    /// <summary>
+    /// Organisation choisie à l'export : elle remplace, dans toutes les fiches, chaque zone que le mapping relie à une
+    /// ressource Organisation (en pratique le déclarant « d ») — le fichier ne contient alors qu'une organisation.
+    /// null = le mapping.
+    /// </summary>
     public Guid? BeneficiaryOverride { get; set; }
 
     /// <summary>Annuaire (🏢 Directory = bibliothèque partagée) pour le mode « Directory (per row) ».</summary>
@@ -1339,9 +1343,10 @@ public sealed class Generator
         foreach (var field in ts.Fields)
         {
             FieldMapping? fm;
-            if (field.Path == "b" && BeneficiaryOverride is Guid bo && m is not ResourceMapping && field.IsReference)
-                fm = new FieldMapping { Mode = MappingMode.Resource, ResourceId = bo };
-            else if (!m.Fields.TryGetValue(field.Path, out fm) || !fm.IsUsed) continue;
+            if (!m.Fields.TryGetValue(field.Path, out fm) || !fm.IsUsed) continue;
+            if (BeneficiaryOverride is Guid bo && m is not ResourceMapping && fm.Mode == MappingMode.Resource && fm.ResourceId is Guid mapped && mapped != bo
+                && _profile.Resources.FirstOrDefault(r => r.Id == mapped) is { } mr && _catalog.Find(mr.S)?.Kind == LineKind.Organisation)
+                fm = new FieldMapping { Mode = MappingMode.Resource, ResourceId = bo, Condition = fm.Condition };
             var label = Label(field);
             if (!ConditionHolds(fm, m, ctx, out var condError))
             {
