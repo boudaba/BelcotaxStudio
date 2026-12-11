@@ -124,6 +124,18 @@ dlg.NextSave = Path.Combine(outDir, "export.jsonl");
 vm.ExportCommand.Execute(null); vm.WhenIdle().Wait();
 Console.WriteLine($"Export : {File.Exists(dlg.NextSave)} ({File.ReadAllLines(dlg.NextSave).Length} lignes) — {dlg.LastInfo?.Split('\n')[0]}");
 
+// Règle SPF 281.50 : 2065 = 0 si et seulement si 2031 = 1
+{
+    List<string> Run(string json) { var errs = new List<string>(); Bow2.CheckBusinessRules(new Line { No = 1, Json = JsonNode.Parse(json)!.AsObject() }, (_, m) => errs.Add(m)); return errs; }
+    var okNeant = Run("""{"$s":"urn:f:d:2026:50:2","2060":100,"2031":"1","2065":0}""");
+    var noPaid = Run("""{"$s":"urn:f:d:2026:50:2","2060":100,"2031":"1"}""");
+    var zeroOnly = Run("""{"$s":"urn:f:d:2026:50:2","2060":100,"2065":0}""");
+    var normal = Run("""{"$s":"urn:f:d:2026:50:2","2060":100,"2065":80}""");
+    var other = Run("""{"$s":"urn:f:d:2026:10:2","2031":"1"}""");
+    Check(okNeant.Count == 0 && noPaid.Count == 1 && zeroOnly.Count == 1 && normal.Count == 0 && other.Count == 0,
+          $"281.50 : 2031 = 1 ⇔ 2065 = 0 ({noPaid.FirstOrDefault()})");
+}
+
 // Retour d'erreurs du SPF : JSON, JSON Lines, texte
 {
     var pr = vm.Preview; var res = pr.Result!;

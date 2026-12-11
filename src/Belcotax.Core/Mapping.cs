@@ -1454,7 +1454,7 @@ public sealed class Generator
 
         progress?.Phase("Checking identifiers and references", 0.95, 1, 1);
         var byNo = result.Lines.ToDictionary(l => l.Index);
-        foreach (var l in lines) Bow2.CheckIdentifiers(l, (n, msg) => byNo[n].Errors.Add(msg));
+        foreach (var l in lines) { Bow2.CheckIdentifiers(l, (n, msg) => byNo[n].Errors.Add(msg)); Bow2.CheckBusinessRules(l, (n, msg) => byNo[n].Errors.Add(msg)); }
         foreach (var gl in result.Lines.Where(l => l.Kind == LineKind.Person))
             if (TwoPeopleWarning(gl.Json) is string w) gl.Warnings.Add(w);
         Bow2.CheckReferences(lines, new HashSet<string>(), (n, msg) => byNo[n].Errors.Add(msg), (n, msg) => byNo[n].Warnings.Add(msg));

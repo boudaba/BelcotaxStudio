@@ -206,6 +206,8 @@ public static class SpfErrorAnalyzer
         if (Has("country", "pays", "land", "ins"))
             tips.Add("Country: check the code in 🌍 Countries (INS / ISO code expected by the zone).");
 
+        if (Regex.IsMatch(m, @"2065") && Regex.IsMatch(m, @"2031"))
+            tips.Add("281.50: when nothing was paid, send BOTH 2031 = 1 and 2065 = 0 (no condition hiding 2065); when something was paid, 2031 absent and 2065 ≠ 0 (or absent if equal to the total).");
         if (tips.Count == 0 && f != null)
         {
             if (f.Choices.Count > 0) tips.Add("Allowed values: " + string.Join(", ", f.Choices.Take(10).Select(c => c.Value)) + ".");

@@ -677,6 +677,27 @@ public static class Bow2
         }
     }
 
+    /// <summary>
+    /// Règles métier connues du SPF, au-delà du schéma.
+    /// 281.50 : « 2065 ne peut valoir 0 que si et seulement si 2031 vaut 1 » (néant = rien payé, avec 2065 = 0).
+    /// </summary>
+    public static void CheckBusinessRules(Line l, Action<int, string> error)
+    {
+        var s = l.Json["$s"]?.ToString() ?? "";
+        if (Regex.IsMatch(s, @"^urn:f:d:\d{4}:50:"))
+        {
+            var neant = l.Json["2031"]?.ToString() == "1";
+            var paid = l.Json["2065"]?.ToString();
+            var paidZero = paid != null && decimal.TryParse(paid, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var p) && p == 0;
+            if (neant && !paidZero)
+                error(l.No, paid is null
+                    ? "2031 = 1 (nothing paid) requires 2065 = 0: map 2065 and send 0 (the SPF rule: 2065 can be 0 if and only if 2031 = 1)"
+                    : $"2031 = 1 (nothing paid) but 2065 = {paid}: 2065 must be 0 when 2031 = 1");
+            else if (paidZero && !neant)
+                error(l.No, "2065 = 0 requires 2031 = 1 (nothing paid in the year)");
+        }
+    }
+
     public static bool IsValidSsin(string d)
     {
         var basePart = long.Parse(d[..9]);
